@@ -19,6 +19,7 @@ import type {
   BlogLinkOpenRequest,
   BlogRegistryView,
 } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 import { ModalShell } from "./ModalShell"
 import { BlogAddressRows } from "./BlogAddressRows"
 
@@ -52,16 +53,17 @@ export interface BlogManagerProps {
   readonly onRetryRecovery?: () => void
   readonly onRelocate?: (id: string, path: string) => void
   readonly onOpenWordPress?: () => void
+  readonly onOpenSettings?: () => void
 }
 
 type ManagerView = BlogImportUiState["view"]
 const localFrameworkNames = { quartz: "Quartz", ...nativeBlogFrameworkNames }
 
 const importPhases = [
-  ["cloning", "下载中"],
-  ["installing", "安装依赖"],
-  ["validating", "检查中"],
-  ["complete", "完成"],
+  ["cloning", "下载中", "Downloading"],
+  ["installing", "安装依赖", "Installing dependencies"],
+  ["validating", "检查中", "Validating"],
+  ["complete", "完成", "Complete"],
 ] as const
 
 export function BlogManager({
@@ -86,7 +88,9 @@ export function BlogManager({
   onRetryRecovery,
   onRelocate,
   onOpenWordPress,
+  onOpenSettings,
 }: BlogManagerProps): React.JSX.Element | null {
+  const t = useUiText()
   const [view, setView] = useState<ManagerView>(importState.view)
   const [creatingLocal, setCreatingLocal] = useState(false)
   const [localName, setLocalName] = useState("")
@@ -187,7 +191,7 @@ export function BlogManager({
         <div>
           <span className="eyebrow">Knowledge Garden Publisher</span>
           <h2 id="blog-manager-title">
-            {recoveryBlogId || registryRecovery ? "博客恢复" : "管理博客"}
+            {recoveryBlogId || registryRecovery ? t("博客恢复", "Recover blogs") : t("管理博客", "Manage blogs")}
           </h2>
         </div>
         {!recoveryBlogId && !registryRecovery ? (
@@ -195,7 +199,7 @@ export function BlogManager({
             ref={closeButton}
             type="button"
             className="icon-button"
-            aria-label="关闭博客管理"
+            aria-label={t("关闭博客管理", "Close blog manager")}
             disabled={busy}
             onClick={onClose}
           >
@@ -208,7 +212,7 @@ export function BlogManager({
         ref={busyFocus}
         className="blog-manager-body"
         role={busy ? "group" : undefined}
-        aria-label={busy ? "博客操作进行中" : undefined}
+        aria-label={busy ? t("博客操作进行中", "Blog operation in progress") : undefined}
         tabIndex={busy ? 0 : -1}
       >
         {importState.error ? (
@@ -287,13 +291,13 @@ export function BlogManager({
             onRecover={onChooseLocal}
           />
         ) : view === "local" ? (
-          <section className="blog-import-view" aria-label="添加本地博客">
+          <section className="blog-import-view" aria-label={t("添加本地博客", "Add local blog")}>
             {!registryRecovery ? (
               <ViewBack disabled={busy} onClick={() => setView("list")} />
             ) : null}
             <div>
-              <h3>添加本地博客</h3>
-              <p>选择现有的 Quartz、Hugo、Hexo、Jekyll 或 Astro 博客文件夹。</p>
+              <h3>{t("添加本地博客", "Add local blog")}</h3>
+              <p>{t("选择现有的 Quartz、Hugo、Hexo、Jekyll 或 Astro 博客文件夹。", "Choose an existing Quartz, Hugo, Hexo, Jekyll, or Astro blog folder.")}</p>
             </div>
             {!selection ? (
               <button
@@ -302,15 +306,17 @@ export function BlogManager({
                 disabled={busy}
                 onClick={onChooseLocal}
               >
-                <FolderPlus size={15} aria-hidden="true" /> 选择文件夹
+                <FolderPlus size={15} aria-hidden="true" /> {t("选择文件夹", "Choose folder")}
               </button>
             ) : (
               <div className="blog-candidate-card">
                 <code>{selection.path}</code>
                 {selection.inspection.valid && selection.inspection.framework ? (
                   <p>
-                    已识别 {nativeBlogFrameworkNames[selection.inspection.framework]}。
-                    本地预览会使用该项目的构建工具，请选择你信任的项目。
+                    {t(
+                      `已识别 ${nativeBlogFrameworkNames[selection.inspection.framework]}。 本地预览会使用该项目的构建工具，请选择你信任的项目。`,
+                      `Detected ${nativeBlogFrameworkNames[selection.inspection.framework]}. The local preview uses the project’s build tools. Only add projects you trust.`,
+                    )}
                   </p>
                 ) : null}
                 {!selection.inspection.valid ? (
@@ -319,26 +325,26 @@ export function BlogManager({
                   </p>
                 ) : duplicate ? (
                   <>
-                    <p role="status">这个文件夹已经添加为“{duplicate.name}”。</p>
+                    <p role="status">{t(`这个文件夹已经添加为“${duplicate.name}”。`, `This folder has already been added as “${duplicate.name}”.`)}</p>
                     <button
                       type="button"
                       className="primary-button"
                       disabled={busy || duplicate.id === registry.activeBlogId}
                       onClick={() => onSwitch(duplicate.id)}
                     >
-                      切换到 {duplicate.name}
+                      {t(`切换到 ${duplicate.name}`, `Switch to ${duplicate.name}`)}
                     </button>
                   </>
                 ) : selection.inspection.needsInstall ? (
                   <>
-                    <p role="status">博客结构有效，但需要安装依赖后才能使用。</p>
+                    <p role="status">{t("博客结构有效，但需要安装依赖后才能使用。", "The blog is valid and requires dependencies to be installed before use.")}</p>
                     <button
                       type="button"
                       className="primary-button"
                       disabled={busy}
                       onClick={() => onInstall(selection.path)}
                     >
-                      安装依赖
+                      {t("安装依赖", "Install dependencies")}
                     </button>
                   </>
                 ) : recoveryBlogId && onRelocate ? (
@@ -348,7 +354,7 @@ export function BlogManager({
                     disabled={busy}
                     onClick={() => onRelocate(recoveryBlogId, selection.path)}
                   >
-                    更新博客位置
+                    {t("更新博客位置", "Update blog location")}
                   </button>
                 ) : (
                   <form
@@ -359,7 +365,7 @@ export function BlogManager({
                     }}
                   >
                     <label>
-                      显示名称
+                      {t("显示名称", "Display name")}
                       <input
                         value={localName}
                         maxLength={80}
@@ -372,7 +378,7 @@ export function BlogManager({
                       className="primary-button"
                       disabled={busy || !localName.trim()}
                     >
-                      {registryRecovery ? "恢复此博客" : "添加此博客"}
+                      {registryRecovery ? t("恢复此博客", "Recover this blog") : t("添加此博客", "Add this blog")}
                     </button>
                   </form>
                 )}
@@ -380,11 +386,11 @@ export function BlogManager({
             )}
           </section>
         ) : (
-          <section className="blog-import-view" aria-label="从 GitHub 下载">
+          <section className="blog-import-view" aria-label={t("从 GitHub 下载", "Download from GitHub")}>
             <ViewBack disabled={busy} onClick={() => setView("list")} />
             <div>
-              <h3>从 GitHub 下载</h3>
-              <p>支持 GitHub HTTPS 或 SSH 地址。登录由系统 Git Credential Manager 处理。</p>
+              <h3>{t("从 GitHub 下载", "Download from GitHub")}</h3>
+              <p>{t("支持 GitHub HTTPS 或 SSH 地址。登录由系统 Git Credential Manager 处理。", "GitHub HTTPS and SSH addresses are supported. Sign-in uses the system Git Credential Manager.")}</p>
             </div>
             <form
               className="blog-clone-form"
@@ -400,7 +406,7 @@ export function BlogManager({
               }}
             >
               <label>
-                GitHub 仓库地址
+                {t("GitHub 仓库地址", "GitHub repository address")}
                 <input
                   value={cloneRequest.url}
                   placeholder="https://github.com/owner/repository.git"
@@ -412,7 +418,7 @@ export function BlogManager({
                 />
               </label>
               <label>
-                保存位置
+                {t("保存位置", "Destination")}
                 <input
                   value={cloneRequest.destination}
                   placeholder={String.raw`D:\Blogs\repository`}
@@ -424,7 +430,7 @@ export function BlogManager({
                 />
               </label>
               <label>
-                显示名称（可选）
+                {t("显示名称（可选）", "Display name (optional)")}
                 <input
                   value={cloneRequest.name}
                   maxLength={80}
@@ -440,13 +446,13 @@ export function BlogManager({
                 className="primary-button"
                 disabled={busy || !cloneRequest.url.trim() || !cloneRequest.destination.trim()}
               >
-                <GitFork size={15} aria-hidden="true" /> 开始下载
+                <GitFork size={15} aria-hidden="true" /> {t("开始下载", "Start download")}
               </button>
             </form>
             <ImportProgress progress={importState.progress} />
             {busy && onCancelImport ? (
               <button type="button" className="secondary-button" onClick={onCancelImport}>
-                取消导入
+                {t("取消导入", "Cancel import")}
               </button>
             ) : null}
           </section>
@@ -456,7 +462,7 @@ export function BlogManager({
       {!creatingLocal && (registryRecovery || recoveryBlogId) && onCreateLocal ? (
         <footer className="blog-manager-footer">
           <button type="button" className="primary-button" disabled={busy} onClick={() => setCreatingLocal(true)}>
-            <FolderPlus size={15} aria-hidden="true" /> 新建本地博客
+            <FolderPlus size={15} aria-hidden="true" /> {t("新建本地博客", "Create local blog")}
           </button>
         </footer>
       ) : null}
@@ -469,7 +475,7 @@ export function BlogManager({
             disabled={busy}
             onClick={onRetryRecovery}
           >
-            重新读取博客列表
+            {t("重新读取博客列表", "Reload blog list")}
           </button>
         </footer>
       ) : null}
@@ -478,7 +484,7 @@ export function BlogManager({
         <footer className="blog-manager-footer">
           {onCreateLocal ? (
             <button type="button" className="primary-button" disabled={busy} onClick={() => setCreatingLocal(true)}>
-              <FolderPlus size={15} aria-hidden="true" /> 新建本地博客
+              <FolderPlus size={15} aria-hidden="true" /> {t("新建本地博客", "Create local blog")}
             </button>
           ) : null}
           <button
@@ -487,7 +493,7 @@ export function BlogManager({
             disabled={busy}
             onClick={onChooseLocal}
           >
-            <FolderPlus size={15} aria-hidden="true" /> 添加本地博客
+            <FolderPlus size={15} aria-hidden="true" /> {t("添加本地博客", "Add local blog")}
           </button>
           <button
             type="button"
@@ -495,15 +501,22 @@ export function BlogManager({
             disabled={busy}
             onClick={() => setView("clone")}
           >
-            <GitFork size={15} aria-hidden="true" /> 从 GitHub 下载
+            <GitFork size={15} aria-hidden="true" /> {t("从 GitHub 下载", "Download from GitHub")}
           </button>
         </footer>
       ) : null}
-      {!creatingLocal && onOpenWordPress ? (
+      {!creatingLocal && ((onOpenSettings && !selection) || onOpenWordPress) ? (
         <footer className="blog-manager-footer">
-          <button className="secondary-button" type="button" disabled={busy} onClick={onOpenWordPress}>
-            连接 WordPress 站点
-          </button>
+          {onOpenSettings && !selection ? (
+            <button className="secondary-button" type="button" disabled={busy} onClick={onOpenSettings}>
+              {t("设置", "Settings")}
+            </button>
+          ) : null}
+          {onOpenWordPress ? (
+            <button className="secondary-button" type="button" disabled={busy} onClick={onOpenWordPress}>
+              {t("连接 WordPress 站点", "Connect a WordPress site")}
+            </button>
+          ) : null}
         </footer>
       ) : null}
     </ModalShell>
@@ -519,24 +532,25 @@ function CreateLocalBlogForm({
   readonly onBack: () => void
   readonly onCreate: (request: BlogCreateLocalRequest) => Promise<void>
 }): React.JSX.Element {
+  const t = useUiText()
   const [framework, setFramework] = useState<BlogCreateLocalRequest["framework"]>("quartz")
   const [name, setName] = useState("")
   const [slug, setSlug] = useState("")
   const slugHelpId = useId()
 
   return (
-    <section className="blog-import-view" aria-label="新建本地博客">
+    <section className="blog-import-view" aria-label={t("新建本地博客", "Create local blog")}>
       <ViewBack disabled={busy} onClick={onBack} />
       <div>
-        <h3>新建本地博客</h3>
-        <p>在选定位置创建一个新文件夹，内含博客项目和一篇入门笔记。</p>
+        <h3>{t("新建本地博客", "Create local blog")}</h3>
+        <p>{t("在选定位置创建一个新文件夹，内含博客项目和一篇入门笔记。", "Create a folder at the selected location with the blog project and a starter note.")}</p>
       </div>
       <form className="blog-clone-form" onSubmit={(event) => {
         event.preventDefault()
         if (!busy && name.trim()) void onCreate({ framework, name: name.trim(), slug })
       }}>
         <label>
-          博客类型
+          {t("博客类型", "Blog framework")}
           <select
             value={framework}
             disabled={busy}
@@ -548,11 +562,11 @@ function CreateLocalBlogForm({
           </select>
         </label>
         <label>
-          显示名称
+          {t("显示名称", "Display name")}
           <input value={name} maxLength={80} disabled={busy} required onChange={(event) => setName(event.currentTarget.value)} />
         </label>
         <label>
-          英文文件夹名
+          {t("英文文件夹名", "Folder name")}
           <input
             value={slug}
             placeholder="my-blog"
@@ -564,9 +578,9 @@ function CreateLocalBlogForm({
             onChange={(event) => setSlug(event.currentTarget.value)}
           />
         </label>
-        <p id={slugHelpId}>使用小写英文字母、数字和短横线。</p>
+        <p id={slugHelpId}>{t("使用小写英文字母、数字和短横线。", "Use lowercase English letters, numbers, and hyphens.")}</p>
         <button type="submit" className="primary-button" disabled={busy || !name.trim() || !slug}>
-          {busy ? "正在创建…" : "选择保存位置并创建"}
+          {busy ? t("正在创建…", "Creating…") : t("选择保存位置并创建", "Choose location and create")}
         </button>
       </form>
     </section>
@@ -620,6 +634,7 @@ function BlogList({
   readonly recoveryBlogId?: string
   readonly onRecover: () => void
 }): React.JSX.Element {
+  const t = useUiText()
   const addressPrefix = useId()
   return (
     <div className="blog-manager-list">
@@ -629,14 +644,14 @@ function BlogList({
           <article
             key={blog.id}
             className="blog-manager-card"
-            aria-label={`${blog.name}${current ? "，当前博客" : ""}`}
+            aria-label={`${blog.name}${current ? t("，当前博客", ", current blog") : ""}`}
           >
             <div className="blog-manager-card-heading">
               <div>
                 <strong>{blog.name}</strong>
                 {current ? (
                   <span className="current-blog-badge">
-                    <Check size={12} aria-hidden="true" /> 当前博客
+                    <Check size={12} aria-hidden="true" /> {t("当前博客", "Current blog")}
                   </span>
                 ) : null}
               </div>
@@ -650,12 +665,12 @@ function BlogList({
             <button
               type="button"
               className="secondary-button blog-website-edit"
-              aria-label={`编辑 ${blog.name} 的网站地址`}
+              aria-label={t(`编辑 ${blog.name} 的网站地址`, `Edit website address for ${blog.name}`)}
               data-edit-website-id={blog.id}
               disabled={busy}
               onClick={() => onStartWebsite(blog.id)}
             >
-              <Pencil size={14} aria-hidden="true" /> 编辑网站地址
+              <Pencil size={14} aria-hidden="true" /> {t("编辑网站地址", "Edit website address")}
             </button>
             {editingWebsite === blog.id ? (
               <form
@@ -666,12 +681,12 @@ function BlogList({
                 }}
               >
                 {blog.website.source === "quartz" ? (
-                  <p>当前自动读取：{blog.website.url}</p>
+                  <p>{t(`当前自动读取：${blog.website.url}`, `Detected address: ${blog.website.url}`)}</p>
                 ) : blog.website.source === "unconfigured" ? (
-                  <p>尚未配置网站地址。可以输入网站地址，或在 Quartz 配置中设置 baseUrl。</p>
+                  <p>{t("尚未配置网站地址。可以输入网站地址，或在 Quartz 配置中设置 baseUrl。", "Enter a website address or set baseUrl in the Quartz configuration.")}</p>
                 ) : null}
                 <label>
-                  网站地址
+                  {t("网站地址", "Website address")}
                   <input
                     autoFocus
                     value={websiteValue}
@@ -681,19 +696,19 @@ function BlogList({
                   />
                 </label>
                 <p id={`${addressPrefix}-${blog.id}-website-help`}>
-                  留空保存可清除手动地址，恢复自动读取。
+                  {t("留空保存可清除手动地址，恢复自动读取。", "Save an empty address to use automatic detection again.")}
                 </p>
                 <button type="submit" className="primary-button" disabled={busy}>
-                  保存网站地址
+                  {t("保存网站地址", "Save website address")}
                 </button>
                 <button
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  aria-label="取消编辑网站地址"
+                  aria-label={t("取消编辑网站地址", "Cancel editing website address")}
                   onClick={onCancelWebsite}
                 >
-                  取消
+                  {t("取消", "Cancel")}
                 </button>
               </form>
             ) : null}
@@ -706,7 +721,7 @@ function BlogList({
                 }}
               >
                 <label>
-                  博客名称
+                  {t("博客名称", "Blog name")}
                   <input
                     autoFocus
                     value={renameValue}
@@ -720,7 +735,7 @@ function BlogList({
                   className="secondary-button"
                   disabled={busy || !renameValue.trim()}
                 >
-                  保存名称
+                  {t("保存名称", "Save name")}
                 </button>
               </form>
             ) : null}
@@ -741,7 +756,7 @@ function BlogList({
                     disabled={busy}
                     onClick={onRecover}
                   >
-                    重新定位 {blog.name}
+                    {t(`重新定位 ${blog.name}`, `Locate ${blog.name}`)}
                   </button>
                 ) : null}
                 {!current ? (
@@ -751,36 +766,36 @@ function BlogList({
                     disabled={busy}
                     onClick={() => onSwitch(blog.id)}
                   >
-                    切换到 {blog.name}
+                    {t(`切换到 ${blog.name}`, `Switch to ${blog.name}`)}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  aria-label={`重命名 ${blog.name}`}
+                  aria-label={t(`重命名 ${blog.name}`, `Rename ${blog.name}`)}
                   onClick={() => onStartRename(blog.id, blog.name)}
                 >
-                  <Pencil size={14} aria-hidden="true" /> 重命名
+                  <Pencil size={14} aria-hidden="true" /> {t("重命名", "Rename")}
                 </button>
                 <button
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  aria-label={`打开 ${blog.name} 文件夹`}
+                  aria-label={t(`打开 ${blog.name} 文件夹`, `Open folder for ${blog.name}`)}
                   onClick={() => onOpenFolder(blog.id)}
                 >
-                  <ExternalLink size={14} aria-hidden="true" /> 打开文件夹
+                  <ExternalLink size={14} aria-hidden="true" /> {t("打开文件夹", "Open folder")}
                 </button>
                 <button
                   type="button"
                   className="secondary-button blog-remove-button"
                   disabled={busy || current}
-                  aria-label={`从列表移除 ${blog.name}`}
+                  aria-label={t(`从列表移除 ${blog.name}`, `Remove ${blog.name} from the list`)}
                   data-remove-blog-id={blog.id}
                   onClick={() => onStartRemove(blog.id)}
                 >
-                  <Trash2 size={14} aria-hidden="true" /> 移除
+                  <Trash2 size={14} aria-hidden="true" /> {t("移除", "Remove")}
                 </button>
               </div>
             )}
@@ -804,6 +819,7 @@ function RemoveConfirmation({
   readonly onCancel: () => void
   readonly onConfirm: () => void
 }): React.JSX.Element {
+  const t = useUiText()
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => cancel.current?.focus(), [])
   const titleId = `remove-blog-${id}-title`
@@ -821,10 +837,10 @@ function RemoveConfirmation({
         onCancel()
       }}
     >
-      <strong id={titleId}>确认移除 {name}</strong>
+      <strong id={titleId}>{t(`确认移除 ${name}`, `Confirm removal of ${name}`)}</strong>
       <div id={descriptionId}>
-        <p>只会从应用列表中移除“{name}”。</p>
-        <small>不会删除本地文件、Git 记录或 GitHub 仓库。</small>
+        <p>{t(`只会从应用列表中移除“${name}”。`, `“${name}” will be removed from the app’s list.`)}</p>
+        <small>{t("不会删除本地文件、Git 记录或 GitHub 仓库。", "Local files, Git history, and the GitHub repository will be kept.")}</small>
       </div>
       <div>
         <button
@@ -834,10 +850,10 @@ function RemoveConfirmation({
           disabled={busy}
           onClick={onCancel}
         >
-          取消
+          {t("取消", "Cancel")}
         </button>
         <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
-          确认移除 {name}
+          {t(`确认移除 ${name}`, `Confirm removal of ${name}`)}
         </button>
       </div>
     </div>
@@ -851,15 +867,16 @@ function ViewBack({
   readonly disabled: boolean
   readonly onClick: () => void
 }): React.JSX.Element {
+  const t = useUiText()
   return (
     <button
       type="button"
       className="blog-view-back"
-      aria-label="返回博客列表"
+      aria-label={t("返回博客列表", "Back to blog list")}
       disabled={disabled}
       onClick={onClick}
     >
-      <ArrowLeft size={16} aria-hidden="true" /> 返回
+      <ArrowLeft size={16} aria-hidden="true" /> {t("返回", "Back")}
     </button>
   )
 }
@@ -869,12 +886,13 @@ function ImportProgress({
 }: {
   readonly progress?: BlogImportProgress
 }): React.JSX.Element | null {
+  const t = useUiText()
   if (!progress) return null
   const currentIndex = importPhases.findIndex(([phase]) => phase === progress.phase)
   return (
-    <div className="blog-import-progress" role="status" aria-label="导入进度" aria-live="polite">
+    <div className="blog-import-progress" role="status" aria-label={t("导入进度", "Import progress")} aria-live="polite">
       <ol>
-        {importPhases.map(([phase, label], index) => (
+        {importPhases.map(([phase, zh, en], index) => (
           <li
             key={phase}
             className={
@@ -885,7 +903,7 @@ function ImportProgress({
               phase === progress.phase ? "current" : index < currentIndex ? "complete" : "pending"
             }
           >
-            {label}
+            {t(zh, en)}
           </li>
         ))}
       </ol>

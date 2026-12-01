@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Monitor, RefreshCw, TriangleAlert } from "lucide-react"
 import type { NoteSummary, PreviewStatus } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 import { HistoryView, type HistorySnapshot } from "./HistoryView"
 import { LocalNotePreview } from "./PrivateNotePreview"
 import { nativeBlogFrameworkNames, type NativeBlogFramework } from "../../../shared/appearance"
@@ -46,6 +47,7 @@ export function PreviewPane({
   onNavigationResult,
   onRevealExactPreview,
 }: PreviewPaneProps): React.JSX.Element {
+  const t = useUiText()
   const [tab, setTab] = useState<PreviewTab>("note")
   const [exactPreviewLoad, setExactPreviewLoad] = useState(0)
   const [nativeSiteGeneration, setNativeSiteGeneration] = useState(0)
@@ -152,24 +154,24 @@ export function PreviewPane({
   )
 
   const tabs: readonly { id: PreviewTab; label: string }[] = [
-    { id: "note", label: "当前笔记" },
-    { id: "site", label: "全站本地" },
-    { id: "public", label: "线上公开站" },
-    ...(!nativeFramework ? [{ id: "history" as const, label: "历史" }] : []),
+    { id: "note", label: t("当前笔记", "Current note") },
+    { id: "site", label: t("全站本地", "Local site") },
+    { id: "public", label: t("线上公开站", "Live site") },
+    ...(!nativeFramework ? [{ id: "history" as const, label: t("历史", "History") }] : []),
   ]
 
   return (
-    <section className="preview-pane pane" aria-label="本地预览" role="region">
+    <section className="preview-pane pane" aria-label={t("本地预览", "Local preview")} role="region">
       <header className="preview-header">
         <div>
-          <span className="eyebrow">本地 Markdown</span>
-          <h2>当前笔记预览</h2>
+          <span className="eyebrow">{t("本地 Markdown", "Local Markdown")}</span>
+          <h2>{t("当前笔记预览", "Current note preview")}</h2>
         </div>
         <span className={`preview-chip preview-${preview.state}`}>
-          {preview.state === "ready" ? "实时" : preview.state === "building" ? "重建中" : "状态"}
+          {preview.state === "ready" ? t("实时", "Live") : preview.state === "building" ? t("重建中", "Rebuilding") : t("状态", "Status")}
         </span>
       </header>
-      <div className="preview-tabs" role="tablist" aria-label="预览目标">
+      <div className="preview-tabs" role="tablist" aria-label={t("预览目标", "Preview target")}>
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -205,28 +207,28 @@ export function PreviewPane({
       >
         {(tab === "note" || tab === "site") && preview.state === "building" ? (
           <div className="preview-banner preview-building" role="status">
-            正在重建；当前显示上次成功版本。
+            {t("正在重建；当前显示上次成功版本。", "Rebuilding. Showing the last successful build.")}
           </div>
         ) : null}
         {(tab === "site" || (nativeFramework && tab === "note")) && preview.state === "error" ? (
           <div className="preview-banner" role="alert">
             <TriangleAlert size={16} />
-            {preview.error?.message ?? `${frameworkName} 预览暂时不可用。`}
+            {preview.error?.message ?? t(`${frameworkName} 预览暂时不可用。`, `${frameworkName} preview is temporarily unavailable.`)}
             {nativeFramework && onStartPreview ? (
-              <button type="button" onClick={onStartPreview}>重新构建</button>
+              <button type="button" onClick={onStartPreview}>{t("重新构建", "Rebuild")}</button>
             ) : null}
           </div>
         ) : null}
         {tab === "note" && note && noteUrl ? (
-          <div className="local-note-preview-shell" aria-label={`${note.title}的本地预览`}>
+          <div className="local-note-preview-shell" aria-label={t(`${note.title}的本地预览`, `Local preview of ${note.title}`)}>
             {note.visibility === "private" ? (
               <div className="local-note-preview-banner">
-                <strong>私密笔记不会映射到公开网址</strong>
-                <span>仅在这台电脑上预览，不会发布。</span>
+                <strong>{t("私密笔记不会映射到公开网址", "Private notes have no public URL")}</strong>
+                <span>{t("仅在这台电脑上预览，不会发布。", "This preview is available only on this computer.")}</span>
               </div>
             ) : null}
             <iframe
-              title={`${note.title}的 Quartz 精确预览`}
+              title={t(`${note.title}的 Quartz 精确预览`, `Quartz preview of ${note.title}`)}
               src={noteUrl}
               sandbox="allow-same-origin allow-scripts"
               onLoad={() => {
@@ -243,10 +245,10 @@ export function PreviewPane({
           </div>
         ) : null}
         {tab === "note" && note && !noteUrl ? (
-          <div className="local-note-preview-shell" aria-label={`${note.title}的备用预览`}>
+          <div className="local-note-preview-shell" aria-label={t(`${note.title}的备用预览`, `Fallback preview of ${note.title}`)}>
             <div className="local-note-preview-banner local-note-preview-fallback">
-              <strong>{nativeFramework ? "Markdown 正文预览" : "Quartz 暂不可用，当前显示简化预览"}</strong>
-              <span>{nativeFramework ? "在「全站本地」查看博客主题和站点导航。" : "本地预览恢复后会自动显示博客的完整样式。"}</span>
+              <strong>{nativeFramework ? t("Markdown 正文预览", "Markdown preview") : t("Quartz 暂不可用，当前显示简化预览", "Showing a simplified preview while Quartz is unavailable")}</strong>
+              <span>{nativeFramework ? t("在「全站本地」查看博客主题和站点导航。", "Open Local site to see your blog theme and navigation.") : t("本地预览恢复后会自动显示博客的完整样式。", "The full blog style will appear when the local preview is available.")}</span>
             </div>
             <LocalNotePreview
               markdown={markdown}
@@ -259,26 +261,26 @@ export function PreviewPane({
         {tab === "note" && !note ? (
           <div className="empty-state">
             <Monitor size={28} />
-            <strong>等待本地预览</strong>
-            <span>选择笔记后，这里显示当前本地 Markdown 内容。</span>
+            <strong>{t("等待本地预览", "Waiting for a local preview")}</strong>
+            <span>{t("选择笔记后，这里显示当前本地 Markdown 内容。", "Select a note to preview its Markdown here.")}</span>
           </div>
         ) : null}
         {tab === "site" && baseUrl ? (
           <iframe
             key={nativeFramework ? nativeSiteGeneration : undefined}
-            title={`${frameworkName} 本地全站预览`}
+            title={t(`${frameworkName} 本地全站预览`, `Local ${frameworkName} site preview`)}
             src={baseUrl}
             sandbox="allow-same-origin allow-scripts"
           />
         ) : null}
         {tab === "site" && !baseUrl ? (
           <div className="empty-state">
-            <strong>本地全站尚未就绪</strong>
+            <strong>{t("本地全站尚未就绪", "The local site is not ready")}</strong>
             {nativeFramework && preview.state === "stopped" && onStartPreview ? (
               <>
-                <span>启动时会运行此项目的 {frameworkName} 构建，请确认你信任该项目。</span>
+                <span>{t(`启动时会运行此项目的 ${frameworkName} 构建，请确认你信任该项目。`, `Starting the preview runs the ${frameworkName} build. Only continue if you trust this project.`)}</span>
                 <button className="secondary-button" type="button" onClick={onStartPreview}>
-                  启动本地预览
+                  {t("启动本地预览", "Start local preview")}
                 </button>
               </>
             ) : null}
@@ -289,17 +291,17 @@ export function PreviewPane({
             <div className="public-preview-notice">
               <TriangleAlert size={16} aria-hidden="true" />
               <div className="public-preview-notice-copy">
-                <strong>线上内容可能受浏览器缓存影响</strong>
-                <span>如果刚完成发布，请刷新后再检查。</span>
+                <strong>{t("线上内容可能受浏览器缓存影响", "The live site may show cached content")}</strong>
+                <span>{t("如果刚完成发布，请刷新后再检查。", "Refresh after publishing to see the latest content.")}</span>
               </div>
               <button className="public-preview-refresh" type="button" onClick={refreshPublicSite}>
                 <RefreshCw size={14} aria-hidden="true" />
-                刷新线上站
+                {t("刷新线上站", "Refresh live site")}
               </button>
             </div>
             <iframe
               key={publicRefresh}
-              title="线上公开站"
+              title={t("线上公开站", "Live site")}
               src={publicUrl}
               sandbox="allow-same-origin allow-scripts"
             />
@@ -308,8 +310,8 @@ export function PreviewPane({
         {tab === "public" && !publicUrl ? (
           <div className="empty-state">
             <Monitor size={28} />
-            <strong>请在管理博客中配置网站地址</strong>
-            <span>配置后，这里会显示当前博客的线上公开站。</span>
+            <strong>{t("请在管理博客中配置网站地址", "Configure a website address in Manage blogs")}</strong>
+            <span>{t("配置后，这里会显示当前博客的线上公开站。", "The live site for this blog will appear here once configured.")}</span>
           </div>
         ) : null}
         {tab === "history" ? (

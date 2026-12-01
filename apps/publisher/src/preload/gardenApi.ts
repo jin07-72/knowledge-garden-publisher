@@ -85,6 +85,12 @@ import {
   trashRecoveryUpdateSchema,
 } from "../shared/ipcSchemas"
 import { z } from "zod"
+import {
+  appUpdateStatusSchema,
+  type AppPreferences,
+  type AppSettingsSnapshot,
+  type AppUpdateStatus,
+} from "../shared/appSettings"
 import { WORDPRESS_REQUEST, wordpressResultSchema, type WordPressClient } from "../shared/wordpress"
 
 export type { GardenApi } from "../shared/contracts"
@@ -150,6 +156,16 @@ function subscription<T>(
 
 /** Builds the only renderer-facing capability object. No Electron primitive escapes this closure. */
 export function createGardenApi(ipc: IpcRendererPort): GardenApi {
+  const settings = Object.freeze({
+    read: () => invoke<AppSettingsSnapshot>(ipc, IPC_CHANNELS.requests.settingsRead),
+    save: (preferences: AppPreferences) =>
+      invoke<AppPreferences>(ipc, IPC_CHANNELS.requests.settingsSave, preferences),
+    checkUpdate: () => invoke<AppUpdateStatus>(ipc, IPC_CHANNELS.requests.settingsCheckUpdate),
+    downloadUpdate: () => invoke<AppUpdateStatus>(ipc, IPC_CHANNELS.requests.settingsDownloadUpdate),
+    installUpdate: () => invoke<void>(ipc, IPC_CHANNELS.requests.settingsInstallUpdate),
+    onUpdateStatus: (listener: (status: AppUpdateStatus) => void) =>
+      subscription(ipc, IPC_CHANNELS.events.appUpdateStatus, appUpdateStatusSchema, listener),
+  })
   const wordpress: WordPressClient = async (request) => {
     const reply = ipcResultSchema(wordpressResultSchema).safeParse(await ipc.invoke(WORDPRESS_REQUEST, request))
     if (!reply.success) throw new Error("WordPress 返回了无效的响应。")
@@ -313,6 +329,7 @@ export function createGardenApi(ipc: IpcRendererPort): GardenApi {
       invoke<void>(ipc, IPC_CHANNELS.requests.historyOpenLink, request),
   })
   return Object.freeze({
+    settings,
     wordpress: Object.freeze(wordpress),
     blogs,
     lifecycle,

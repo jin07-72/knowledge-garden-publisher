@@ -6,6 +6,10 @@ directories:
 files:
   - out/**/*
   - package.json
+publish:
+  provider: github
+  owner: jin07-72
+  repo: knowledge-garden-publisher
 extraResources:
   - from: ../..
     to: templates/quartz

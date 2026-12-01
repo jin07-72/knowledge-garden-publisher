@@ -1,6 +1,7 @@
 import { Check, ChevronDown, FolderPlus, GitFork, Settings2 } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 import type { BlogLinkOpenRequest, BlogRegistryView } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 import { BlogAddressRows, getBlogAddressIds } from "./BlogAddressRows"
 
 export interface BlogSwitcherProps {
@@ -22,6 +23,7 @@ export function BlogSwitcher({
   onClone,
   onManage,
 }: BlogSwitcherProps): React.JSX.Element {
+  const t = useUiText()
   const instanceId = useId()
   const summaryId = `${instanceId}-summary`
   const [open, setOpen] = useState(false)
@@ -86,7 +88,7 @@ export function BlogSwitcher({
           ref={trigger}
           type="button"
           className="blog-switcher-trigger"
-          aria-label={`切换博客：${active?.name ?? "未选择博客"}`}
+          aria-label={t(`切换博客：${active?.name ?? "未选择博客"}`, `Switch blog: ${active?.name ?? "No blog selected"}`)}
           aria-describedby={
             active ? Object.values(getBlogAddressIds(summaryId)).join(" ") : undefined
           }
@@ -105,7 +107,7 @@ export function BlogSwitcher({
           }}
         >
           <span className="blog-switcher-copy">
-            <strong>{active?.name ?? "未选择博客"}</strong>
+            <strong>{active?.name ?? t("未选择博客", "No blog selected")}</strong>
           </span>
           <ChevronDown size={15} aria-hidden="true" />
         </button>
@@ -123,7 +125,7 @@ export function BlogSwitcher({
         <div
           className="blog-switcher-menu"
           role="menu"
-          aria-label="选择博客"
+          aria-label={t("选择博客", "Choose a blog")}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault()
@@ -175,7 +177,7 @@ export function BlogSwitcher({
                     <span className="blog-menu-copy">
                       <span>
                         <strong>{blog.name}</strong>
-                        {current ? <em>当前</em> : null}
+                        {current ? <em>{t("当前", "Current")}</em> : null}
                       </span>
                     </span>
                   </button>
@@ -201,7 +203,7 @@ export function BlogSwitcher({
               disabled={disabled}
               onClick={() => finish(onAddLocal)}
             >
-              <FolderPlus size={15} aria-hidden="true" /> 添加本地博客
+              <FolderPlus size={15} aria-hidden="true" /> {t("添加本地博客", "Add local blog")}
             </button>
             <button
               {...menuButtonProps(actionIndex("clone"))}
@@ -210,7 +212,7 @@ export function BlogSwitcher({
               disabled={disabled}
               onClick={() => finish(onClone)}
             >
-              <GitFork size={15} aria-hidden="true" /> 从 GitHub 下载
+              <GitFork size={15} aria-hidden="true" /> {t("从 GitHub 下载", "Download from GitHub")}
             </button>
             <button
               {...menuButtonProps(actionIndex("manage"))}
@@ -219,7 +221,7 @@ export function BlogSwitcher({
               disabled={disabled}
               onClick={() => finish(onManage)}
             >
-              <Settings2 size={15} aria-hidden="true" /> 管理博客
+              <Settings2 size={15} aria-hidden="true" /> {t("管理博客", "Manage blogs")}
             </button>
           </div>
         </div>

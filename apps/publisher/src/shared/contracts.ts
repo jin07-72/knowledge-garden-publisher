@@ -1,6 +1,7 @@
 import type { AppearanceSettings, BlogFramework, NativeBlogFramework } from "./appearance"
 import type { AppearanceComponentId, AppearanceState } from "./appearanceComponents"
 import type { WordPressClient } from "./wordpress"
+import type { AppPreferences, AppSettingsSnapshot, AppUpdateStatus } from "./appSettings"
 
 export type { AppearanceBackground, AppearanceSettings, BlogFramework } from "./appearance"
 export type { AppearanceComponentId, AppearanceState } from "./appearanceComponents"
@@ -542,6 +543,11 @@ export interface AppearanceApplyReceipt {
 
 export const IPC_CHANNELS = {
   requests: {
+    settingsRead: "garden:settings:read",
+    settingsSave: "garden:settings:save",
+    settingsCheckUpdate: "garden:settings:check-update",
+    settingsDownloadUpdate: "garden:settings:download-update",
+    settingsInstallUpdate: "garden:settings:install-update",
     workspaceInspectSafety: "garden:workspace:inspect-safety",
     workspaceInspect: "garden:workspace:inspect",
     workspaceRepair: "garden:workspace:repair",
@@ -605,6 +611,7 @@ export const IPC_CHANNELS = {
     blogsSwitch: "garden:blogs:switch",
   },
   events: {
+    appUpdateStatus: "garden:event:app-update-status",
     notesRecovery: "garden:event:notes-recovery",
     previewProgress: "garden:event:preview-progress",
     publishProgress: "garden:event:publish-progress",
@@ -817,6 +824,14 @@ export interface GitCommit {
 export type Unsubscribe = () => void
 
 export interface GardenApi {
+  readonly settings?: {
+    read(): Promise<IpcResult<AppSettingsSnapshot>>
+    save(preferences: AppPreferences): Promise<IpcResult<AppPreferences>>
+    checkUpdate(): Promise<IpcResult<AppUpdateStatus>>
+    downloadUpdate(): Promise<IpcResult<AppUpdateStatus>>
+    installUpdate(): Promise<IpcResult<void>>
+    onUpdateStatus(listener: (status: AppUpdateStatus) => void): Unsubscribe
+  }
   readonly wordpress?: WordPressClient
   readonly blogs: {
     list(): Promise<IpcResult<BlogRegistryStatus>>

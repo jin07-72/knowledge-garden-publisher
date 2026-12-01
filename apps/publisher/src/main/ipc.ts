@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { appPreferencesSchema, type AppPreferences, type AppSettingsSnapshot, type AppUpdateStatus } from "../shared/appSettings"
 import { classifyNativeArticle } from "./services/nativeArticleSource"
 import { supportsNativeArticleManagement, type NativeBlogFramework } from "../shared/appearance"
 import { blogCreateLocalRequestSchema } from "../shared/ipcSchemas"
@@ -796,6 +797,45 @@ export function registerBlogManagementIpc(options: {
       ...(unsubscribe ? [unsubscribe] : []),
     ])
   }
+}
+
+interface AppSettingsIpcServices {
+  read(): Promise<AppSettingsSnapshot>
+  save(preferences: AppPreferences): Promise<AppPreferences>
+  checkUpdate(): Promise<AppUpdateStatus>
+  downloadUpdate(): Promise<AppUpdateStatus>
+  installUpdate(): void
+}
+
+/** Application preferences remain available independently of the active blog. */
+export function registerAppSettingsIpc({
+  ipcMain,
+  services,
+  isTrustedSender,
+}: {
+  readonly ipcMain: IpcMainPort
+  readonly services: AppSettingsIpcServices
+  readonly isTrustedSender: (event: unknown) => boolean
+}): () => void {
+  const requests = IPC_CHANNELS.requests
+  const handlers = [
+    [requests.settingsRead, secureHandler(requests.settingsRead, noRequestSchema, isTrustedSender, services.read)],
+    [requests.settingsSave, secureHandler(requests.settingsSave, appPreferencesSchema, isTrustedSender, services.save)],
+    [requests.settingsCheckUpdate, secureHandler(requests.settingsCheckUpdate, noRequestSchema, isTrustedSender, services.checkUpdate)],
+    [requests.settingsDownloadUpdate, secureHandler(requests.settingsDownloadUpdate, noRequestSchema, isTrustedSender, services.downloadUpdate)],
+    [requests.settingsInstallUpdate, secureHandler(requests.settingsInstallUpdate, noRequestSchema, isTrustedSender, services.installUpdate)],
+  ] as const
+  const registered: string[] = []
+  try {
+    for (const [channel, handler] of handlers) {
+      ipcMain.handle(channel, handler)
+      registered.push(channel)
+    }
+  } catch (error) {
+    bestEffortCleanup(registered.map((channel) => () => ipcMain.removeHandler(channel)))
+    throw error
+  }
+  return () => bestEffortCleanup(registered.splice(0).map((channel) => () => ipcMain.removeHandler(channel)))
 }
 
 /** Keeps the close acknowledgement available for the entire BrowserWindow lifetime. */

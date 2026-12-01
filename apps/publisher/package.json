@@ -1,6 +1,6 @@
 {
   "name": "knowledge-garden-publisher",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
@@ -11,7 +11,7 @@
     "test:run": "vitest run",
     "build": "electron-vite build",
     "prepackage": "node scripts/download-node-runtime.mjs",
-    "package:win": "npm run prepackage && npm run build && electron-builder --win nsis",
+    "package:win": "npm run prepackage && npm run build && electron-builder --win nsis --publish never",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -23,6 +23,7 @@
     "@codemirror/view": "6.43.12",
     "chokidar": "5.0.0",
     "dompurify": "3.4.17",
+    "electron-updater": "6.8.11",
     "gray-matter": "4.0.3",
     "lucide-react": "1.47.0",
     "marked": "18.1.1",

@@ -169,6 +169,16 @@ function imageDataUrlNearLimit(limit: number): string {
 }
 
 const validByChannel: Record<string, unknown> = {
+  [IPC_CHANNELS.requests.settingsRead]: {
+    preferences: { language: "zh-CN", updateMode: "off", updateFrequency: "daily", defaultNoteVisibility: "public" },
+    update: { state: "idle", currentVersion: "0.1.7" },
+  },
+  [IPC_CHANNELS.requests.settingsSave]: {
+    language: "en", updateMode: "notify", updateFrequency: "weekly", defaultNoteVisibility: "private",
+  },
+  [IPC_CHANNELS.requests.settingsCheckUpdate]: { state: "no-release", currentVersion: "0.1.7", checkedAt: 1 },
+  [IPC_CHANNELS.requests.settingsDownloadUpdate]: { state: "ready", currentVersion: "0.1.7", targetVersion: "0.1.8" },
+  [IPC_CHANNELS.requests.settingsInstallUpdate]: undefined,
   [IPC_CHANNELS.requests.workspaceInspectSafety]: {
     ok: true,
     root: "C:/garden",

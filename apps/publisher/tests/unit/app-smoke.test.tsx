@@ -5,6 +5,7 @@ import { createHash } from "node:crypto"
 import { StrictMode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "../../src/renderer/src/App"
+import { DEFAULT_APP_PREFERENCES, type AppUpdateStatus } from "../../src/shared/appSettings"
 import type {
   BlogRegistryView,
   BlogRegistryStatus,
@@ -219,6 +220,70 @@ afterEach(() => {
 })
 
 describe("App blog orchestration", () => {
+  it("opens settings from the status bar and switches the running app to English", async () => {
+    const idle: AppUpdateStatus = { state: "idle", currentVersion: "0.1.6" }
+    const api: GardenApi = {
+      ...gardenApi(),
+      settings: {
+        read: vi.fn(async () => ok({ preferences: DEFAULT_APP_PREFERENCES, update: idle })),
+        save: vi.fn(async (preferences) => ok(preferences)),
+        checkUpdate: vi.fn(async () => ok<AppUpdateStatus>({ ...idle, state: "no-release" })),
+        downloadUpdate: vi.fn(async () => ok(idle)),
+        installUpdate: vi.fn(async () => ok(undefined)),
+        onUpdateStatus: vi.fn(() => () => undefined),
+      },
+    }
+    Object.defineProperty(window, "garden", { configurable: true, value: api })
+    const user = userEvent.setup()
+    render(<App />)
+    const publishButton = await screen.findByRole("button", { name: "检查并发布" })
+    const statusBar = publishButton.closest("footer")!
+    const settingsButton = within(statusBar).getByRole("button", { name: "设置" })
+    await user.click(settingsButton)
+    const dialog = screen.getByRole("dialog", { name: "设置" })
+    await user.click(within(dialog).getByRole("button", { name: "检查更新" }))
+    await within(dialog).findByText("暂无可安装的版本。")
+    await user.selectOptions(within(dialog).getByLabelText("界面语言"), "en")
+    await user.selectOptions(within(dialog).getByLabelText("Quartz 新建笔记的默认可见性"), "private")
+    await user.click(within(dialog).getByRole("button", { name: "保存设置" }))
+    expect(await screen.findByRole("button", { name: "Settings" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Review and publish" })).toBeVisible()
+    expect(api.settings?.save).toHaveBeenCalledWith({
+      ...DEFAULT_APP_PREFERENCES,
+      language: "en",
+      defaultNoteVisibility: "private",
+    })
+  })
+
+  it("offers application settings on the empty-blog recovery screen", async () => {
+    const base = gardenApi()
+    const update: AppUpdateStatus = { state: "idle", currentVersion: "0.1.7" }
+    const api: GardenApi = {
+      ...base,
+      blogs: {
+        ...base.blogs,
+        list: async () => ({ ok: false, error: { code: "INTERNAL_ERROR", message: "No blog yet." } }),
+      },
+      settings: {
+        read: async () => ok({ preferences: DEFAULT_APP_PREFERENCES, update }),
+        save: async (preferences) => ok(preferences),
+        checkUpdate: async () => ok(update),
+        downloadUpdate: async () => ok(update),
+        installUpdate: async () => ok(undefined),
+        onUpdateStatus: () => () => undefined,
+      },
+    }
+    Object.defineProperty(window, "garden", { configurable: true, value: api })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole("button", { name: "设置" }))
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    const dialog = screen.getByRole("dialog", { name: "设置" })
+    expect(within(dialog).getByText("0.1.7")).toBeVisible()
+    await user.click(within(dialog).getByRole("button", { name: "取消" }))
+    expect(await screen.findByRole("dialog", { name: "博客恢复" })).toBeVisible()
+  })
+
   it("passes the image API to the loaded note editor and hides the entry while no document is loaded", async () => {
     const user = userEvent.setup()
     const api = gardenApi()

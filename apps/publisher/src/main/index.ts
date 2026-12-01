@@ -16,13 +16,16 @@ import { lstat, readFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import { randomUUID } from "node:crypto"
 import { DEFAULT_GARDEN_PATH, IPC_CHANNELS } from "../shared/contracts"
+import { appUpdateStatusSchema, DEFAULT_APP_PREFERENCES } from "../shared/appSettings"
 import { isNativeBlogFramework } from "../shared/appearance"
 import { WORDPRESS_REQUEST } from "../shared/wordpress"
 import { createWordPressService } from "./services/wordpress"
 import { createLocalBlogProject } from "./services/localBlogCreation"
+import { createAppPreferencesStore } from "./services/appPreferences"
+import { createAppUpdates } from "./services/appUpdates"
 import { systemCommandRunner } from "./lib/commandRunner"
 import { windowBoundsForWorkArea } from "./lib/windowBounds"
-import { registerBlogManagementIpc, registerLifecycleIpc, registerPublisherIpc } from "./ipc"
+import { registerAppSettingsIpc, registerBlogManagementIpc, registerLifecycleIpc, registerPublisherIpc } from "./ipc"
 import {
   createBlogManagementAdapter,
   createBlogRuntime,
@@ -100,6 +103,7 @@ let prepareBlogManagementShutdown: (() => Promise<void>) | undefined
 let restoreBlogManagementAfterFailedShutdown: (() => void) | undefined
 let previewManager: (PreviewServicePort & { dispose(): Promise<void> }) | undefined
 let publisherServices: PublisherRuntimeServices | undefined
+let installAfterSafeQuit: (() => void) | undefined
 
 const appearanceDecodeSemaphore = createAppearanceDecodeSemaphore()
 
@@ -281,9 +285,15 @@ const closeCoordinator = createPublisherCloseCoordinator({
       },
       restore: () => restoreBlogManagementAfterFailedShutdown?.(),
     }),
-  allowQuit: () => app.quit(),
+  allowQuit: () => {
+    const install = installAfterSafeQuit
+    installAfterSafeQuit = undefined
+    if (install) install()
+    else app.quit()
+  },
   allowClose: () => mainWindow?.close(),
   reportFailure: (message) => {
+    installAfterSafeQuit = undefined
     console.error(message)
     let window = mainWindow
     if ((!window || window.isDestroyed() || window.webContents.isDestroyed()) && app.isReady())
@@ -517,6 +527,60 @@ app.whenReady().then(async () => {
       ? []
       : [window.webContents]
   }
+  const preferences = createAppPreferencesStore(join(app.getPath("userData"), "app-preferences.json"))
+  const updates = createAppUpdates({
+    enabled: app.isPackaged && process.platform === "win32",
+    currentVersion: app.getVersion(),
+    onCheckedAt: (checkedAt) => preferences.markChecked(checkedAt).catch(() => undefined),
+    onInstallFailure: () => {
+      // The close coordinator has already saved the editor and disposed the blog runtime.
+      app.relaunch()
+      app.quit()
+    },
+    onStatus: (status) => {
+      const validated = appUpdateStatusSchema.safeParse(status)
+      if (!validated.success) return
+      if (status.state === "available" || status.state === "current" || status.state === "no-release") {
+        void preferences.setPendingUpdate(status.state === "available").catch(() => undefined)
+      }
+      for (const target of eventTargets()) {
+        try {
+          target.send(IPC_CHANNELS.events.appUpdateStatus, validated.data)
+        } catch {
+          // The renderer can close between the trust check and delivery.
+        }
+      }
+    },
+  })
+  const stored: Awaited<ReturnType<typeof preferences.load>> = await preferences.load()
+    .catch(() => ({ preferences: DEFAULT_APP_PREFERENCES }))
+  updates.applyPreferences(stored.preferences, stored.checkedAt, stored.pendingUpdate)
+  const unregisterSettings = registerAppSettingsIpc({
+    ipcMain,
+    isTrustedSender,
+    services: {
+      read: async () => ({ preferences: (await preferences.load()).preferences, update: updates.status() }),
+      save: async (next) => {
+        const saved = await preferences.save(next)
+        updates.applyPreferences(saved.preferences, saved.checkedAt)
+        return saved.preferences
+      },
+      checkUpdate: () => updates.check(),
+      downloadUpdate: () => updates.download(),
+      installUpdate: () => {
+        if (!updates.canInstall()) {
+          throw { code: "SERVICE_UNAVAILABLE", message: "The update package is not ready." }
+        }
+        if (installAfterSafeQuit) return
+        installAfterSafeQuit = () => updates.install()
+        setImmediate(() => app.quit())
+      },
+    },
+  })
+  app.once("will-quit", () => {
+    unregisterSettings()
+    updates.dispose()
+  })
   const wordpress = createWordPressService()
   ipcMain.handle(WORDPRESS_REQUEST, async (event, request: unknown) => {
     if (!isTrustedSender(event)) {

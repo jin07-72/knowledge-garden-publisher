@@ -7,6 +7,7 @@ import {
   GitBranch,
   LoaderCircle,
   Palette,
+  Settings2,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -38,6 +39,9 @@ import type {
   WorkspaceRepairAction,
 } from "../../shared/contracts"
 import { NoteSidebar } from "./components/NoteSidebar"
+import { AppSettingsDialog } from "./components/AppSettingsDialog"
+import { AppSettingsProvider, useAppSettings } from "./appSettingsContext"
+import { useUiText } from "./uiLanguage"
 import { ModalShell } from "./components/ModalShell"
 import { MarkdownEditor, type MarkdownEditorHandle } from "./components/MarkdownEditor"
 import { PreviewPane } from "./components/PreviewPane"
@@ -150,6 +154,25 @@ function statusMessageForReview(review: ChangeReview | undefined): string {
   return publishable === 0 ? "当前没有默认可发布变化（含高级配置修改）" : "可查看并选择要发布的变化"
 }
 
+function ConnectedSettingsDialog({ onClose }: { readonly onClose: () => void }): React.JSX.Element | null {
+  const settings = useAppSettings()
+  if (!settings) return null
+  return (
+    <AppSettingsDialog
+      preferences={settings.preferences}
+      status={settings.update}
+      error={settings.error}
+      onSave={settings.save}
+      onCheck={settings.check}
+      onDownload={settings.download}
+      onInstall={async () => {
+        if (await settings.install()) onClose()
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
 export function PublisherApp({
   api,
   initialRegistry,
@@ -162,6 +185,9 @@ export function PublisherApp({
   readonly nativeFramework?: NativeBlogFramework
 }): React.JSX.Element {
   const [registry, setRegistry] = useState<BlogRegistryView>(initialRegistry)
+  const settings = useAppSettings()
+  const t = useUiText()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [managerOpen, setManagerOpen] = useState(false)
   const [domainManagerOpen, setDomainManagerOpen] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
@@ -1193,13 +1219,21 @@ export function PublisherApp({
   )
 
   const previewLabel: Record<PreviewStatus["state"], string> = {
-    stopped: "预览未启动",
-    starting: "预览启动中",
-    ready: "预览就绪",
-    building: "预览更新中",
-    error: "预览出错",
-    stopping: "预览停止中",
+    stopped: t("预览未启动", "Preview stopped"),
+    starting: t("预览启动中", "Starting preview"),
+    ready: t("预览就绪", "Preview ready"),
+    building: t("预览更新中", "Building preview"),
+    error: t("预览出错", "Preview failed"),
+    stopping: t("预览停止中", "Stopping preview"),
   }
+  const displayedSaveState = {
+    "已保存": t("已保存", "Saved"),
+    "保存中…": t("保存中…", "Saving…"),
+    "保存失败": t("保存失败", "Save failed"),
+    "正在安全保存并关闭…": t("正在安全保存并关闭…", "Saving and closing…"),
+    "保存失败，窗口仍保持打开": t("保存失败，窗口仍保持打开", "Save failed. The window is still open."),
+  }[saveStateLabel] ?? saveStateLabel
+  const updateAvailable = settings?.update.state === "available" || settings?.update.state === "ready"
 
   const chooseLocalBlog = (): void => {
     setManagerOpen(true)
@@ -1326,7 +1360,7 @@ export function PublisherApp({
           <BookOpen size={18} />
         </div>
         <div>
-          <p className="eyebrow">个人知识花园</p>
+          <p className="eyebrow">{t("个人知识花园", "Personal knowledge garden")}</p>
           <h1>~/Knowledge Garden</h1>
         </div>
         <BlogSwitcher
@@ -1349,7 +1383,7 @@ export function PublisherApp({
           className="secondary-button domain-manager-trigger"
           onClick={() => setDomainManagerOpen(true)}
         >
-          管理领域
+          {t("管理领域", "Manage topics")}
         </button> : null}
         <button
           type="button"
@@ -1363,7 +1397,7 @@ export function PublisherApp({
           }}
         >
           <Palette size={16} aria-hidden="true" />
-          外观
+          {t("外观", "Appearance")}
         </button>
         <div className="topbar-meta">
           <span className={`status-dot preview-${preview.state}`} />
@@ -1384,7 +1418,7 @@ export function PublisherApp({
         <div className="global-alert" role="status">
           <Trash2 size={16} aria-hidden="true" />
           <span>{trashNotice}</span>
-          <button type="button" aria-label="关闭删除提示" onClick={() => setTrashNotice(undefined)}>
+          <button type="button" aria-label={t("关闭删除提示", "Dismiss deletion notice")} onClick={() => setTrashNotice(undefined)}>
             ×
           </button>
         </div>
@@ -1392,9 +1426,9 @@ export function PublisherApp({
       {domainsState === "error" ? (
         <div className="global-alert" role="alert">
           <TriangleAlert size={16} aria-hidden="true" />
-          <span>{domainError ?? "无法读取领域列表。"}</span>
+          <span>{domainError ?? t("无法读取领域列表。", "Could not load topics.")}</span>
           <button type="button" onClick={() => void loadDomains()}>
-            重试
+            {t("重试", "Retry")}
           </button>
         </div>
       ) : null}
@@ -1420,12 +1454,13 @@ export function PublisherApp({
           onSelect={(path) => void selectNote(path)}
           onCreate={createNote}
           nativeFramework={nativeFramework}
+          defaultNoteVisibility={settings?.preferences.defaultNoteVisibility}
           onRetry={() => void loadNotes()}
           focusTarget={postDeleteFocus}
           separator={
             !compactPanes ? (
               <PaneSeparator
-                label="调整笔记栏宽度"
+                label={t("调整笔记栏宽度", "Resize notes sidebar")}
                 value={safePaneSizes.sidebar}
                 minimum={MIN_SIDEBAR}
                 maximum={Math.max(
@@ -1453,8 +1488,8 @@ export function PublisherApp({
           ) : null}
           <header className="editor-header">
             <div className="path-heading">
-              <span className="eyebrow">当前笔记</span>
-              <strong title={selectedNote?.path}>{selectedNote?.path ?? "尚未选择笔记"}</strong>
+              <span className="eyebrow">{t("当前笔记", "Current note")}</span>
+              <strong title={selectedNote?.path}>{selectedNote?.path ?? t("尚未选择笔记", "No note selected")}</strong>
               {visibilityNotice && visibilityNotice.path === selectedNote?.path ? (
                 <span className="visibility-notice" role="status">
                   {visibilityNotice.messages.map((message) => (
@@ -1473,7 +1508,7 @@ export function PublisherApp({
                 <button
                   type="button"
                   className="icon-button danger-icon-button"
-                  aria-label="删除当前笔记"
+                  aria-label={t("删除当前笔记", "Delete current note")}
                   onClick={() => setPendingDelete(selectedNote)}
                 >
                   <Trash2 size={16} aria-hidden="true" />
@@ -1486,7 +1521,7 @@ export function PublisherApp({
               documentError ? (
                 <div className="editor-load-error" role="alert">
                   <TriangleAlert size={24} aria-hidden="true" />
-                  <strong>无法读取当前笔记</strong>
+                  <strong>{t("无法读取当前笔记", "Could not read the current note")}</strong>
                   <span>{documentError}</span>
                   <button type="button" onClick={() => setDocumentRetry((current) => current + 1)}>
                     重试读取
@@ -1536,13 +1571,13 @@ export function PublisherApp({
                   previewNavigationMessage={previewNavigationMessage}
                 />
               ) : (
-                <p className="editor-notice">正在载入 Markdown…</p>
+                <p className="editor-notice">{t("正在载入 Markdown…", "Loading Markdown…")}</p>
               )
             ) : (
               <div className="empty-state">
                 <BookOpen size={28} />
-                <strong>选择一篇笔记开始写作</strong>
-                <span>{nativeFramework ? "左侧列出文章和草稿。" : "左侧会同时列出公开和私密内容。"}</span>
+                <strong>{t("选择一篇笔记开始写作", "Select a note to start writing")}</strong>
+                <span>{nativeFramework ? t("左侧列出文章和草稿。", "Articles and drafts appear on the left.") : t("左侧会同时列出公开和私密内容。", "Public and private notes appear on the left.")}</span>
               </div>
             )}
           </div>
@@ -1568,11 +1603,25 @@ export function PublisherApp({
         />
       </div>
 
-      <footer className="statusbar" aria-label="发布状态">
-        <div className="status-live" role="status" aria-live="polite" aria-label="发布状态">
+      <footer className="statusbar" aria-label={t("发布状态", "Publishing status")}>
+        {settings ? (
+          <button
+            type="button"
+            className="settings-trigger"
+            title={updateAvailable ? t("有可用的软件更新", "A software update is available") : t("设置", "Settings")}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={15} aria-hidden="true" />
+            {t("设置", "Settings")}
+            {updateAvailable ? (
+              <span className="settings-update-dot" role="img" aria-label={t("有可用更新", "Update available")} />
+            ) : null}
+          </button>
+        ) : null}
+        <div className="status-live" role="status" aria-live="polite" aria-label={t("发布状态", "Publishing status")}>
           <div className="status-item">
             <Check size={14} aria-hidden="true" />
-            <span>{saveStateLabel}</span>
+            <span>{displayedSaveState}</span>
           </div>
           <div className="status-item">
             {preview.state === "starting" || preview.state === "building" ? (
@@ -1583,20 +1632,20 @@ export function PublisherApp({
             <span>{previewLabel[preview.state]}</span>
           </div>
           {nativeFramework ? <div className="status-item">
-            <span>{nativeBlogFrameworkNames[nativeFramework]} · 使用原有流程发布</span>
+            <span>{nativeBlogFrameworkNames[nativeFramework]} · {t("使用原有流程发布", "Use the project's publishing workflow")}</span>
           </div> : <div
             className="status-item publish-summary"
             title={publishProgress?.message ?? publishMessage}
           >
             <GitBranch size={14} aria-hidden="true" />
-            <span>可发布变化：{changeCount === undefined ? "暂不可用" : changeCount}</span>
+            <span>{t("可发布变化：", "Publishable changes: ")}{changeCount === undefined ? t("暂不可用", "Unavailable") : changeCount}</span>
             <small>{publishProgress?.message ?? publishMessage}</small>
             {(publishProgress?.message ?? publishMessage) ? (
               <button
                 ref={statusMoreButton}
                 type="button"
                 className="status-more-button"
-                aria-label="显示完整状态"
+                aria-label={t("显示完整状态", "Show full status")}
                 aria-expanded={statusDetailOpen}
                 onClick={() => setStatusDetailOpen((open) => !open)}
               >
@@ -1625,7 +1674,7 @@ export function PublisherApp({
                   })
                 }}
               >
-                查看 Actions
+                {t("查看 Actions", "View Actions")}
               </button>
             ) : null}
           </div>}
@@ -1635,23 +1684,23 @@ export function PublisherApp({
             ref={statusDetailPopover}
             className="status-detail-popover"
             role="dialog"
-            aria-label="完整状态信息"
+            aria-label={t("完整状态信息", "Full status details")}
           >
             <div className="status-detail-header">
-              <strong>完整状态</strong>
+              <strong>{t("完整状态", "Full status")}</strong>
               <button
                 type="button"
                 className="status-detail-close"
                 onClick={() => setStatusDetailOpen(false)}
               >
-                收起
+                {t("收起", "Collapse")}
               </button>
             </div>
             <p className="status-detail-message">{publishProgress?.message ?? publishMessage}</p>
             <div className="status-detail-meta">
-              <span>保存：{saveStateLabel}</span>
-              <span>预览：{previewLabel[preview.state]}</span>
-              <span>可发布变化：{changeCount === undefined ? "暂不可用" : changeCount}</span>
+              <span>{t("保存：", "Save: ")}{displayedSaveState}</span>
+              <span>{t("预览：", "Preview: ")}{previewLabel[preview.state]}</span>
+              <span>{t("可发布变化：", "Publishable changes: ")}{changeCount === undefined ? t("暂不可用", "Unavailable") : changeCount}</span>
             </div>
           </div>
         ) : null}
@@ -1669,12 +1718,14 @@ export function PublisherApp({
             void loadChanges()
           }}
         >
-          检查并发布
+          {t("检查并发布", "Review and publish")}
         </button> : null}
         {!nativeFramework ? <span id="publish-review-unavailable" className="sr-only">
-          {changeReviewState === "error" ? publishMessage : "发布检查可用。"}
+          {changeReviewState === "error" ? publishMessage : t("发布检查可用。", "Publication review is available.")}
         </span> : null}
       </footer>
+
+      {settingsOpen ? <ConnectedSettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
 
       {changeReviewOpen ? (
         <PublishReview
@@ -1927,6 +1978,8 @@ function PublisherStartup({
   readonly api: GardenApi
   readonly registry: BlogRegistryView
 }): React.JSX.Element {
+  const settings = useAppSettings()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [safety, setSafety] = useState<WorkspaceInspection>()
   const [inspection, setInspection] = useState<WorkspaceInspection>()
   const [busy, setBusy] = useState(false)
@@ -1996,6 +2049,13 @@ function PublisherStartup({
   useEffect(() => {
     void inspectSafety()
   }, [inspectSafety])
+  const editorAvailable = safety?.capabilities.files === true
+  useEffect(() => {
+    if (editorAvailable) return
+    return api.lifecycle.onBeforeClose(({ requestId }) => {
+      void api.lifecycle.acknowledgeClose({ requestId, success: true })
+    })
+  }, [api, editorAvailable])
   if (safety?.capabilities.files) {
     return (
       <>
@@ -2033,11 +2093,13 @@ function PublisherStartup({
       </>
     )
   }
+  if (settingsOpen && settings) return <ConnectedSettingsDialog onClose={() => setSettingsOpen(false)} />
   return (
     <FirstRun
       inspection={safety}
       busy={busy}
       error={error}
+      onOpenSettings={settings ? () => setSettingsOpen(true) : undefined}
       onRetry={() => void inspectSafety()}
       onRepair={async (action: WorkspaceRepairAction) => {
         setBusy(true)
@@ -2095,6 +2157,8 @@ function BlogRecovery({
   readonly api: GardenApi
   readonly initialRegistry: BlogRegistryView
 }): React.JSX.Element {
+  const settings = useAppSettings()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [registry, setRegistry] = useState(initialRegistry)
   const [wordpressOpen, setWordPressOpen] = useState(false)
   const [importState, setImportState] = useState<BlogImportUiState>({
@@ -2163,6 +2227,7 @@ function BlogRecovery({
   if (wordpressOpen && api.wordpress) {
     return <WordPressManager client={api.wordpress} onClose={() => setWordPressOpen(false)} />
   }
+  if (settingsOpen && settings) return <ConnectedSettingsDialog onClose={() => setSettingsOpen(false)} />
   return (
     <main className="first-run-shell">
       <BlogManager
@@ -2170,6 +2235,7 @@ function BlogRecovery({
         registry={registry}
         importState={importState}
         recoveryBlogId={activeId}
+        onOpenSettings={settings ? () => setSettingsOpen(true) : undefined}
         onOpenWordPress={api.wordpress ? () => setWordPressOpen(true) : undefined}
         onOpenLink={(id, kind) =>
           run(async () => {
@@ -2254,6 +2320,8 @@ function CorruptRegistryRecovery({
   readonly error: string
   readonly onRetry: () => void
 }): React.JSX.Element {
+  const settings = useAppSettings()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [wordpressOpen, setWordPressOpen] = useState(false)
   const [importState, setImportState] = useState<BlogImportUiState>({
     view: "local",
@@ -2313,6 +2381,7 @@ function CorruptRegistryRecovery({
   if (wordpressOpen && api.wordpress) {
     return <WordPressManager client={api.wordpress} onClose={() => setWordPressOpen(false)} />
   }
+  if (settingsOpen && settings) return <ConnectedSettingsDialog onClose={() => setSettingsOpen(false)} />
   return (
     <main className="first-run-shell">
       <BlogManager
@@ -2320,6 +2389,7 @@ function CorruptRegistryRecovery({
         registry={registry}
         importState={importState}
         registryRecovery
+        onOpenSettings={settings ? () => setSettingsOpen(true) : undefined}
         onOpenWordPress={api.wordpress ? () => setWordPressOpen(true) : undefined}
         onOpenLink={() => undefined}
         onUpdateWebsite={() => undefined}
@@ -2370,6 +2440,7 @@ function CorruptRegistryRecovery({
 }
 
 function BlogStartup({ api }: { readonly api: GardenApi }): React.JSX.Element {
+  const t = useUiText()
   const [registry, setRegistry] = useState<BlogRegistryStatus>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
@@ -2405,8 +2476,8 @@ function BlogStartup({ api }: { readonly api: GardenApi }): React.JSX.Element {
   if (!registry) {
     return (
       <main className="first-run-shell">
-        <section className="first-run-card" role="status" aria-label="正在载入博客">
-          <p>正在载入博客…</p>
+        <section className="first-run-card" role="status" aria-label={t("正在载入博客", "Loading blogs")}>
+          <p>{t("正在载入博客…", "Loading blogs…")}</p>
         </section>
       </main>
     )
@@ -2456,5 +2527,9 @@ export function App(): React.JSX.Element {
       </main>
     )
   }
-  return <BlogStartup api={window.garden} />
+  return (
+    <AppSettingsProvider api={window.garden.settings}>
+      <BlogStartup api={window.garden} />
+    </AppSettingsProvider>
+  )
 }

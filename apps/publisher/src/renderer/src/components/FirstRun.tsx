@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, RefreshCw, Wrench, X } from "lucide-react"
+import { useUiText } from "../uiLanguage"
 import type {
   WorkspaceInspection,
   WorkspaceIssue,
@@ -12,6 +13,7 @@ interface FirstRunProps {
   readonly status?: string
   readonly compact?: boolean
   readonly onClose?: () => void
+  readonly onOpenSettings?: () => void
   readonly onRetry: () => void
   readonly onRepair: (action: WorkspaceRepairAction) => Promise<void>
 }
@@ -39,17 +41,19 @@ export function FirstRun({
   status,
   compact = false,
   onClose,
+  onOpenSettings,
   onRetry,
   onRepair,
 }: FirstRunProps): React.JSX.Element {
+  const t = useUiText()
   const issues = inspection?.ok === false ? inspection.issues : []
   const card = (
-    <section className="first-run-card" role="region" aria-label="启动检查">
+    <section className="first-run-card" role="region" aria-label={t("启动检查", "Startup check")}>
       {onClose ? (
         <button
           type="button"
           className="icon-button first-run-close"
-          aria-label="关闭启动检查提示"
+          aria-label={t("关闭启动检查提示", "Dismiss startup check")}
           onClick={onClose}
         >
           <X size={18} aria-hidden="true" />
@@ -61,11 +65,11 @@ export function FirstRun({
         </span>
         <div>
           <p className="eyebrow">Knowledge Garden Publisher</p>
-          <h1>启动检查</h1>
+          <h1>{t("启动检查", "Startup check")}</h1>
         </div>
       </header>
-      {!inspection ? <p role="status">正在检查固定工作区…</p> : null}
-      {inspection?.ok ? <p role="status">工作区已准备好。</p> : null}
+      {!inspection ? <p role="status">{t("正在检查固定工作区…", "Checking the workspace…")}</p> : null}
+      {inspection?.ok ? <p role="status">{t("工作区已准备好。", "The workspace is ready.")}</p> : null}
       {issues.length > 0 ? (
         <ul className="diagnostic-list">
           {issues.map((item, index) => (
@@ -82,7 +86,7 @@ export function FirstRun({
                     disabled={busy}
                     onClick={() => void onRepair(item.repair!)}
                   >
-                    安装仓库依赖
+                    {t("安装仓库依赖", "Install repository dependencies")}
                   </button>
                 ) : null}
               </div>
@@ -100,10 +104,17 @@ export function FirstRun({
           {status}
         </p>
       ) : null}
-      <button type="button" className="secondary-button" disabled={busy} onClick={onRetry}>
-        <RefreshCw size={15} aria-hidden="true" />
-        {busy ? "正在处理…" : "重新检查"}
-      </button>
+      <div className="startup-check-actions">
+        {onOpenSettings ? (
+          <button type="button" className="secondary-button" disabled={busy} onClick={onOpenSettings}>
+            {t("设置", "Settings")}
+          </button>
+        ) : null}
+        <button type="button" className="secondary-button" disabled={busy} onClick={onRetry}>
+          <RefreshCw size={15} aria-hidden="true" />
+          {busy ? t("正在处理…", "Working…") : t("重新检查", "Check again")}
+        </button>
+      </div>
     </section>
   )
   return compact ? (

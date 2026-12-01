@@ -11,11 +11,13 @@ import { DEFAULT_APPEARANCE } from "../../src/shared/appearance"
 import {
   registerBlogManagementIpc,
   registerLifecycleIpc,
+  registerAppSettingsIpc,
   registerPublisherIpc,
   type IpcEventTarget,
   type IpcMainPort,
   type PublisherIpcServices,
 } from "../../src/main/ipc"
+import { DEFAULT_APP_PREFERENCES, type AppUpdateStatus } from "../../src/shared/appSettings"
 import { BlogImportError, type BlogImportErrorCode } from "../../src/main/services/blogImport"
 import { BlogAddressError } from "../../src/main/services/blogAddresses"
 import { createGardenApi, type IpcRendererPort } from "../../src/preload/gardenApi"
@@ -217,6 +219,19 @@ function setup() {
     },
   }
   const acknowledgeClose = vi.fn()
+  const update: AppUpdateStatus = { state: "idle", currentVersion: "0.1.6" }
+  const settingsPorts = {
+    read: vi.fn(async () => ({ preferences: DEFAULT_APP_PREFERENCES, update })),
+    save: vi.fn(async (preferences: typeof DEFAULT_APP_PREFERENCES) => preferences),
+    checkUpdate: vi.fn(async () => update),
+    downloadUpdate: vi.fn(async () => update),
+    installUpdate: vi.fn(),
+  }
+  const disposeSettings = registerAppSettingsIpc({
+    ipcMain: ipc,
+    isTrustedSender: (event) => event === trustedEvent,
+    services: settingsPorts,
+  })
   const disposeLifecycle = registerLifecycleIpc({
     ipcMain: ipc,
     isTrustedSender: (event) => event === trustedEvent,
@@ -231,11 +246,26 @@ function setup() {
   const dispose = () => {
     disposeWorkspace()
     disposeLifecycle()
+    disposeSettings()
   }
-  return { ipc, servicePorts, sent, dispose, acknowledgeClose }
+  return { ipc, servicePorts, settingsPorts, sent, dispose, acknowledgeClose }
 }
 
 describe("secure publisher IPC", () => {
+  it("validates settings and rejects paths, update URLs and untrusted requests", async () => {
+    const { ipc, settingsPorts } = setup()
+    const request = { ...DEFAULT_APP_PREFERENCES, language: "en" }
+    await expect(ipc.invoke(IPC_CHANNELS.requests.settingsSave, trustedEvent, request))
+      .resolves.toEqual({ ok: true, value: request })
+    await expect(ipc.invoke(IPC_CHANNELS.requests.settingsSave, trustedEvent, { ...request, feedUrl: "https://example.test" }))
+      .resolves.toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } })
+    await expect(ipc.invoke(IPC_CHANNELS.requests.settingsInstallUpdate, trustedEvent, { path: "other.exe" }))
+      .resolves.toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } })
+    await expect(ipc.invoke(IPC_CHANNELS.requests.settingsInstallUpdate, {}))
+      .resolves.toMatchObject({ ok: false, error: { code: "IPC_UNAUTHORIZED" } })
+    expect(settingsPorts.save).toHaveBeenCalledExactlyOnceWith(request)
+    expect(settingsPorts.installUpdate).not.toHaveBeenCalled()
+  })
   it.each(["https://garden.example/", null])(
     "routes website update %s and validates its registry view",
     async (websiteUrl) => {
@@ -913,7 +943,7 @@ describe("secure publisher IPC", () => {
     })
     expect([...ipc.handlers.keys()].sort()).toEqual(
       Object.values(IPC_CHANNELS.requests)
-        .filter((channel) => channel !== IPC_CHANNELS.requests.lifecycleCloseAck)
+        .filter((channel) => channel !== IPC_CHANNELS.requests.lifecycleCloseAck && !channel.startsWith("garden:settings:"))
         .sort(),
     )
     for (const [call, request] of blogAddressRequests) {
@@ -2090,6 +2120,7 @@ describe("preload garden API", () => {
         "notes",
         "preview",
         "publish",
+        "settings",
         "wordpress",
         "workspace",
       ].sort(),
@@ -2181,6 +2212,11 @@ describe("preload garden API", () => {
   it("maps each method to its one allowlisted channel", async () => {
     const ipc = new FakeIpcRenderer()
     const api = createGardenApi(ipc)
+    await api.settings?.read()
+    await api.settings?.save(DEFAULT_APP_PREFERENCES)
+    await api.settings?.checkUpdate()
+    await api.settings?.downloadUpdate()
+    await api.settings?.installUpdate()
     await api.blogs.list()
     await api.blogs.chooseLocal()
     await api.blogs.addLocal({ path: String.raw`C:\\Blogs\\quartz`, name: "Quartz" })

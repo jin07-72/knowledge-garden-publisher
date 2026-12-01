@@ -641,7 +641,8 @@ describe("publisher main layout", () => {
       vi.mocked(garden.appearance.apply).mock.invocationCallOrder[0],
     )
     expect(garden.publish.start).not.toHaveBeenCalled()
-    await waitFor(() => expect(garden.changes.list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(vi.mocked(garden.changes.list).mock.invocationCallOrder.at(-1))
+      .toBeGreaterThan(vi.mocked(garden.appearance.apply).mock.invocationCallOrder[0]))
     expect(await screen.findByText("可发布变化：1")).toBeVisible()
   })
 

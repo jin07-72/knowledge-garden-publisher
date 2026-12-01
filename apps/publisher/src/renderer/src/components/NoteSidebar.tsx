@@ -7,16 +7,11 @@ import type {
   NoteSummary,
   Visibility,
 } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 import { ModalShell } from "./ModalShell"
 
 type DomainFilter = NoteSummary["domain"] | null
 type VisibilityFilter = Visibility | "all"
-
-const visibilityFilters: readonly { value: VisibilityFilter; label: string }[] = [
-  { value: "all", label: "全部可见性" },
-  { value: "public", label: "公开" },
-  { value: "private", label: "私密" },
-]
 
 interface NoteSidebarProps {
   readonly notes: readonly NoteSummary[]
@@ -27,6 +22,7 @@ interface NoteSidebarProps {
   readonly onSelect: (path: string) => void
   readonly onCreate: (request: NoteCreateRequest) => Promise<string | undefined>
   readonly nativeFramework?: NativeBlogFramework
+  readonly defaultNoteVisibility?: Visibility
   readonly onRetry: () => void
   readonly focusTarget?: React.RefObject<HTMLButtonElement | null>
   readonly separator?: React.ReactNode
@@ -49,18 +45,21 @@ function NewNoteDialog({
   onCreate,
   domains,
   nativeFramework,
+  initialVisibility,
 }: {
   readonly onClose: () => void
   readonly onCreate: NoteSidebarProps["onCreate"]
   readonly domains: readonly DomainSummary[]
   readonly nativeFramework?: NativeBlogFramework
+  readonly initialVisibility: Visibility
 }): React.JSX.Element {
+  const t = useUiText()
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("new-note")
   const [description, setDescription] = useState("")
   const [tags, setTags] = useState("")
   const [domain, setDomain] = useState<NoteSummary["domain"]>(domains[0]?.slug ?? "")
-  const [visibility, setVisibility] = useState<Visibility>("public")
+  const [visibility, setVisibility] = useState(initialVisibility)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const titleInput = useRef<HTMLInputElement>(null)
@@ -106,7 +105,7 @@ function NewNoteDialog({
     } catch (caught) {
       if (!mounted.current) return
       setBusy(false)
-      setError(caught instanceof Error ? caught.message : "无法创建笔记，请稍后重试。")
+      setError(caught instanceof Error ? caught.message : t("无法创建笔记，请稍后重试。", "Could not create the note. Try again later."))
       return
     }
     if (!mounted.current) return
@@ -126,11 +125,11 @@ function NewNoteDialog({
       }}
     >
       <header>
-        <h2 id="new-note-title">新建笔记</h2>
+        <h2 id="new-note-title">{t("新建笔记", "New note")}</h2>
         <button
           type="button"
           className="icon-button"
-          aria-label="关闭"
+          aria-label={t("关闭", "Close")}
           onClick={onClose}
           disabled={busy}
         >
@@ -139,7 +138,7 @@ function NewNoteDialog({
       </header>
       <form onSubmit={(event) => void submit(event)}>
         <label>
-          标题
+          {t("标题", "Title")}
           <input
             ref={titleInput}
             value={title}
@@ -148,7 +147,7 @@ function NewNoteDialog({
           />
         </label>
         <label>
-          文件名
+          {t("文件名", "File name")}
           <input
             value={slug}
             onChange={(event) => setSlug(event.target.value)}
@@ -157,7 +156,7 @@ function NewNoteDialog({
           />
         </label>
         <div className="new-note-field">
-          <label htmlFor="new-note-description">描述</label>
+          <label htmlFor="new-note-description">{t("描述", "Description")}</label>
           <input
             id="new-note-description"
             value={description}
@@ -165,24 +164,24 @@ function NewNoteDialog({
             aria-describedby="new-note-description-hint"
           />
           <small id="new-note-description-hint" className="form-hint">
-            不填写默认为无
+            {t("不填写默认为无", "Leave blank for no description")}
           </small>
         </div>
         <div className="new-note-field">
-          <label htmlFor="new-note-tags">标签</label>
+          <label htmlFor="new-note-tags">{t("标签", "Tags")}</label>
           <input
             id="new-note-tags"
             value={tags}
             onChange={(event) => setTags(event.target.value)}
-            placeholder="用逗号分隔"
+            placeholder={t("用逗号分隔", "Separate with commas")}
             aria-describedby="new-note-tags-hint"
           />
           <small id="new-note-tags-hint" className="form-hint">
-            不填写默认为无
+            {t("不填写默认为无", "Leave blank for no tags")}
           </small>
         </div>
         {!nativeFramework ? <label>
-          领域
+          {t("领域", "Domains")}
           <select
             value={domain}
             onChange={(event) => setDomain(event.target.value as NoteSummary["domain"])}
@@ -195,7 +194,7 @@ function NewNoteDialog({
           </select>
         </label> : null}
         {nativeFramework !== "astro" ? <fieldset>
-          <legend>{nativeFramework ? "文章状态" : "可见性"}</legend>
+          <legend>{nativeFramework ? t("文章状态", "Article status") : t("可见性", "Visibility")}</legend>
           <label>
             <input
               type="radio"
@@ -204,7 +203,7 @@ function NewNoteDialog({
               checked={visibility === "public"}
               onChange={() => setVisibility("public")}
             />
-            {nativeFramework ? "文章" : "公开"}
+            {nativeFramework ? t("文章", "Article") : t("公开", "Public")}
           </label>
           <label>
             <input
@@ -214,7 +213,7 @@ function NewNoteDialog({
               checked={visibility === "private"}
               onChange={() => setVisibility("private")}
             />
-            {nativeFramework ? "草稿" : "私密"}
+            {nativeFramework ? t("草稿", "Draft") : t("私密", "Private")}
           </label>
         </fieldset> : null}
         {error ? (
@@ -224,14 +223,14 @@ function NewNoteDialog({
         ) : null}
         <div className="dialog-actions">
           <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
-            取消
+            {t("取消", "Cancel")}
           </button>
           <button
             type="submit"
             className="primary-button"
             disabled={busy || !title.trim() || !slug.trim() || (!nativeFramework && !domain)}
           >
-            创建
+            {t("创建", "Create")}
           </button>
         </div>
       </form>
@@ -240,11 +239,16 @@ function NewNoteDialog({
 }
 
 export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
+  const t = useUiText()
   const [domain, setDomain] = useState<DomainFilter>(null)
   const [visibility, setVisibility] = useState<VisibilityFilter>("all")
   const [query, setQuery] = useState("")
   const [creating, setCreating] = useState(false)
   const createButton = useRef<HTMLButtonElement>(null)
+  const visibilityLabels = props.nativeFramework
+    ? { all: t("全部", "All"), public: t("文章", "Article"), private: t("草稿", "Draft") }
+    : { all: t("全部可见性", "All visibility"), public: t("公开", "Public"), private: t("私密", "Private") }
+  const visibilityFilters = ["all", "public", "private"] as const
 
   useEffect(() => {
     if (domain !== null && !props.domains.some((item) => item.slug === domain)) {
@@ -273,12 +277,12 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
   }, [domain, props.notes, query, visibility])
 
   return (
-    <nav className="sidebar pane" aria-label="笔记">
+    <nav className="sidebar pane" aria-label={t("笔记", "Notes")}>
       {props.separator}
       <div className="sidebar-heading">
         <div>
-          <span className="eyebrow">资料库</span>
-          <h2>笔记</h2>
+          <span className="eyebrow">{t("资料库", "Library")}</span>
+          <h2>{t("笔记", "Notes")}</h2>
         </div>
         {!props.nativeFramework || supportsNativeArticleManagement(props.nativeFramework) ? <button
           ref={(node) => {
@@ -290,33 +294,33 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
           onClick={() => setCreating(true)}
         >
           <FilePlus2 size={16} aria-hidden="true" />
-          新建笔记
+          {t("新建笔记", "New note")}
         </button> : null}
       </div>
       {props.loadState === "error" ? (
         <div className="list-error" role="alert" aria-live="assertive">
-          <span>{props.message || "无法读取笔记列表"}</span>
+          <span>{props.message || t("无法读取笔记列表", "Could not load notes")}</span>
           <button type="button" onClick={props.onRetry}>
-            重试
+            {t("重试", "Retry")}
           </button>
         </div>
       ) : null}
       <label className="search-field">
-        <span className="sr-only">搜索笔记</span>
+        <span className="sr-only">{t("搜索笔记", "Search notes")}</span>
         <Search size={15} aria-hidden="true" />
         <input
           type="search"
-          aria-label="搜索笔记"
-          placeholder="搜索标题、标签或路径"
+          aria-label={t("搜索笔记", "Search notes")}
+          placeholder={t("搜索标题、标签或路径", "Search titles, tags, or paths")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
       {!props.nativeFramework ? <section className="filter-section" aria-labelledby="domain-filter-title">
-        <h3 id="domain-filter-title">领域</h3>
+        <h3 id="domain-filter-title">{t("领域", "Domains")}</h3>
         <div className="filter-list">
           {[
-            { value: null, label: "全部领域" },
+            { value: null, label: t("全部领域", "All domains") },
             ...props.domains.map((item) => ({ value: item.slug, label: item.name })),
           ].map((item) => (
             <button
@@ -332,37 +336,33 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
         </div>
       </section> : null}
       <section className="filter-section" aria-labelledby="visibility-filter-title">
-        <h3 id="visibility-filter-title">{props.nativeFramework ? "文章状态" : "可见性"}</h3>
+        <h3 id="visibility-filter-title">{props.nativeFramework ? t("文章状态", "Article status") : t("可见性", "Visibility")}</h3>
         <div className="filter-list compact">
-          {visibilityFilters.map((item) => (
+          {visibilityFilters.map((value) => (
             <button
-              key={item.value}
+              key={value}
               type="button"
-              className={visibility === item.value ? "active" : ""}
-              aria-pressed={visibility === item.value}
-              onClick={() => setVisibility(item.value)}
+              className={visibility === value ? "active" : ""}
+              aria-pressed={visibility === value}
+              onClick={() => setVisibility(value)}
             >
-              {props.nativeFramework
-                ? item.value === "private" ? "草稿" : item.value === "public" ? "文章" : "全部"
-                : item.label}
+              {visibilityLabels[value]}
             </button>
           ))}
         </div>
       </section>
       <div className="note-list-heading">
-        <span>笔记列表</span>
+        <span>{t("笔记列表", "Note list")}</span>
         <span>{filteredNotes.length}</span>
       </div>
-      <ul className="note-list" aria-label="笔记列表">
+      <ul className="note-list" aria-label={t("笔记列表", "Note list")}>
         {filteredNotes.map((note) => (
           <li key={note.path}>
             <button
               type="button"
               className={`note-row ${props.selectedPath === note.path ? "selected" : ""}`}
               aria-current={props.selectedPath === note.path ? "page" : undefined}
-              aria-label={`${note.title}，${props.nativeFramework
-                ? (note.visibility === "public" ? "文章" : "草稿")
-                : (note.visibility === "public" ? "公开" : "私密")}`}
+              aria-label={`${note.title}${t("，", ", ")}${visibilityLabels[note.visibility]}`}
               onClick={() => props.onSelect(note.path)}
             >
               <span className={`note-dot ${note.visibility}`} aria-hidden="true" />
@@ -378,14 +378,15 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
             </button>
           </li>
         ))}
-        {props.loadState === "loading" ? <li className="list-message">正在读取笔记…</li> : null}
+        {props.loadState === "loading" ? <li className="list-message">{t("正在读取笔记…", "Loading notes…")}</li> : null}
         {props.loadState === "ready" && filteredNotes.length === 0 ? (
-          <li className="list-message">{props.message || "没有符合筛选条件的笔记"}</li>
+          <li className="list-message">{props.message || t("没有符合筛选条件的笔记", "No notes match these filters")}</li>
         ) : null}
       </ul>
       {creating ? (
         <NewNoteDialog onClose={closeCreate} onCreate={props.onCreate} domains={props.domains}
-          nativeFramework={props.nativeFramework} />
+          nativeFramework={props.nativeFramework}
+          initialVisibility={props.nativeFramework ? "public" : (props.defaultNoteVisibility ?? "public")} />
       ) : null}
     </nav>
   )

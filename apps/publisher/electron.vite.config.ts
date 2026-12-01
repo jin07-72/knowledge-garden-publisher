@@ -14,7 +14,7 @@ export default defineConfig({
       externalizeDeps: false,
       rollupOptions: {
         input: resolve(__dirname, "src/main/index.ts"),
-        external: runtimeExternals,
+        external: [...runtimeExternals, "electron-updater"],
       },
     },
   },

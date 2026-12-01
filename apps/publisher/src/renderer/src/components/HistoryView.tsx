@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { CircleAlert, ExternalLink, LoaderCircle, RefreshCw } from "lucide-react"
 import type { DeploymentHistory, DeploymentRun, GitCommit } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 
 export interface HistorySnapshot {
   readonly commits: readonly GitCommit[]
@@ -18,12 +19,12 @@ type ViewState =
   | { readonly kind: "error" }
   | { readonly kind: "ready"; readonly snapshot: HistorySnapshot }
 
-const stateLabel: Record<DeploymentRun["status"], string> = {
-  pending: "等待部署",
-  running: "正在部署",
-  succeeded: "已部署",
-  failed: "部署失败",
-  cancelled: "部署已取消",
+const stateLabels: Record<DeploymentRun["status"], readonly [string, string]> = {
+  pending: ["等待部署", "Awaiting deployment"],
+  running: ["正在部署", "Deploying"],
+  succeeded: ["已部署", "Deployed"],
+  failed: ["部署失败", "Deployment failed"],
+  cancelled: ["部署已取消", "Deployment cancelled"],
 }
 
 let requestSequence = 0
@@ -33,10 +34,10 @@ function nextRequestId(): string {
   return `history-${Date.now().toString(36)}-${requestSequence.toString(36)}`
 }
 
-function dateLabel(value: string): string {
+function dateLabel(value: string, locale: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -76,6 +77,7 @@ export function HistoryView({
   cancelHistory,
   openExternal,
 }: HistoryViewProps): React.JSX.Element {
+  const t = useUiText()
   const [state, setState] = useState<ViewState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   const [linkError, setLinkError] = useState(false)
@@ -132,8 +134,8 @@ export function HistoryView({
     return (
       <div className="history-state" role="status" aria-live="polite">
         <LoaderCircle className="spin" size={20} aria-hidden="true" />
-        <strong>正在读取发布历史…</strong>
-        <span>本地记录可以离线查看，部署状态可能需要一点时间。</span>
+        <strong>{t("正在读取发布历史…", "Loading publish history…")}</strong>
+        <span>{t("本地记录可以离线查看，部署状态可能需要一点时间。", "Local records are available offline. Deployment status may take a moment.")}</span>
       </div>
     )
   }
@@ -142,11 +144,11 @@ export function HistoryView({
     return (
       <div className="history-state history-error" role="alert">
         <CircleAlert size={20} aria-hidden="true" />
-        <strong>无法读取发布历史</strong>
-        <span>本地仓库可能暂时不可用，请稍后重试。</span>
+        <strong>{t("无法读取发布历史", "Could not load publish history")}</strong>
+        <span>{t("本地仓库可能暂时不可用，请稍后重试。", "The local repository may be temporarily unavailable. Try again later.")}</span>
         <button type="button" onClick={retry}>
           <RefreshCw size={13} aria-hidden="true" />
-          重新读取
+          {t("重新读取", "Reload")}
         </button>
       </div>
     )
@@ -154,15 +156,17 @@ export function HistoryView({
 
   const { commits, deployments } = state.snapshot
   return (
-    <section className="history-view" aria-label="发布历史">
+    <section className="history-view" aria-label={t("发布历史", "Publish history")}>
       <header className="history-summary">
         <div>
-          <strong>发布历史</strong>
+          <strong>{t("发布历史", "Publish history")}</strong>
           <span>
-            {commits.length > 0 ? `${commits.length} 条本地记录` : "还没有本地发布记录。"}
+            {commits.length > 0
+              ? t(`${commits.length} 条本地记录`, `${commits.length} local ${commits.length === 1 ? "record" : "records"}`)
+              : t("还没有本地发布记录。", "No local publish records yet.")}
           </span>
         </div>
-        <button type="button" onClick={retry} aria-label="重新读取">
+        <button type="button" onClick={retry} aria-label={t("重新读取", "Reload")}>
           <RefreshCw size={14} aria-hidden="true" />
         </button>
       </header>
@@ -177,7 +181,7 @@ export function HistoryView({
       {linkError ? (
         <div className="history-notice history-error" role="alert">
           <CircleAlert size={15} aria-hidden="true" />
-          <span>无法打开链接，请稍后重试。</span>
+          <span>{t("无法打开链接，请稍后重试。", "Could not open the link. Try again later.")}</span>
         </div>
       ) : null}
 
@@ -185,12 +189,12 @@ export function HistoryView({
         <ol className="history-list">
           {commits.map((commit) => {
             const deployment = deployments.runs.find((run) => run.headSha === commit.id)
-            const status = deployment ? stateLabel[deployment.status] : "等待部署记录"
+            const status = deployment ? t(...stateLabels[deployment.status]) : t("等待部署记录", "Awaiting deployment record")
             return (
               <li key={commit.id} className="history-entry">
                 <div className="history-entry-heading">
                   <strong>{commit.subject}</strong>
-                  <time dateTime={commit.authoredAt}>{dateLabel(commit.authoredAt)}</time>
+                  <time dateTime={commit.authoredAt}>{dateLabel(commit.authoredAt, t("zh-CN", "en"))}</time>
                 </div>
                 <dl>
                   <div>
@@ -206,15 +210,15 @@ export function HistoryView({
                 </dl>
                 <div className="history-links">
                   <SafeLink href={deployments.liveSiteUrl} openExternal={openLink}>
-                    查看网站
+                    {t("查看网站", "View site")}
                   </SafeLink>
                   {deployment?.url ? (
                     <SafeLink href={deployment.url} openExternal={openLink}>
-                      查看部署详情
+                      {t("查看部署详情", "View deployment details")}
                     </SafeLink>
                   ) : (
                     <SafeLink href={deployments.actionsUrl} openExternal={openLink}>
-                      打开 GitHub Actions
+                      {t("打开 GitHub Actions", "Open GitHub Actions")}
                     </SafeLink>
                   )}
                 </div>
@@ -224,17 +228,17 @@ export function HistoryView({
         </ol>
       ) : (
         <div className="history-empty">
-          <strong>还没有本地发布记录。</strong>
-          <span>完成第一次发布后，这里会显示对应的部署状态。</span>
+          <strong>{t("还没有本地发布记录。", "No local publish records yet.")}</strong>
+          <span>{t("完成第一次发布后，这里会显示对应的部署状态。", "Deployment status will appear here after your first publish.")}</span>
         </div>
       )}
 
       <footer className="history-fallback-links">
         <SafeLink href={deployments.actionsUrl} openExternal={openLink}>
-          打开 GitHub Actions
+          {t("打开 GitHub Actions", "Open GitHub Actions")}
         </SafeLink>
         <SafeLink href={deployments.liveSiteUrl} openExternal={openLink}>
-          打开线上网站
+          {t("打开线上网站", "Open live site")}
         </SafeLink>
       </footer>
     </section>

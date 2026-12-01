@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react"
 import { useId } from "react"
 import type { BlogDisplayRecord, BlogLinkOpenRequest } from "../../../shared/contracts"
+import { useUiText } from "../uiLanguage"
 
 type LinkKind = BlogLinkOpenRequest["kind"]
 
@@ -33,29 +34,37 @@ export function BlogAddressRows({
   disabled = false,
   getLinkButtonProps,
 }: BlogAddressRowsProps): React.JSX.Element {
+  const t = useUiText()
   const generatedId = useId()
   const ids = getBlogAddressIds(idPrefix ?? generatedId)
-  const website = blog.website.source === "unconfigured" ? "未配置网站" : blog.website.url
+  const repository = blog.repository.display === "未配置仓库"
+    ? t("未配置仓库", "No repository configured")
+    : blog.repository.display
+  const website = blog.website.source === "unconfigured"
+    ? t("未配置网站", "No website configured")
+    : blog.website.url
   const rows = [
     {
-      label: "仓库",
-      value: blog.repository.display,
+      label: t("仓库", "Repo"),
+      openLabel: t(`打开 ${blog.name} 的仓库`, `Open repository for ${blog.name}`),
+      value: repository,
       kind: "repository" as const,
       available: !!blog.repository.url,
     },
     {
-      label: "网站",
+      label: t("网站", "Website"),
+      openLabel: t(`打开 ${blog.name} 的网站`, `Open website for ${blog.name}`),
       value: website,
       kind: "website" as const,
       available: blog.website.source !== "unconfigured",
     },
-    { label: "本地", value: blog.path, kind: undefined, available: false },
+    { label: t("本地", "Local"), value: blog.path, kind: undefined, available: false },
   ]
 
   return (
     <dl className="blog-address-rows">
-      {rows.map(({ label, value, kind, available }) => (
-        <div className="blog-address-row" key={label}>
+      {rows.map(({ label, openLabel, value, kind, available }) => (
+        <div className="blog-address-row" key={kind ?? "local"}>
           <dt>{label}</dt>
           <dd id={ids[kind ?? "local"]} title={value} aria-label={value}>
             <span className="blog-address-value">{value}</span>
@@ -64,7 +73,7 @@ export function BlogAddressRows({
                 {...getLinkButtonProps?.(kind)}
                 type="button"
                 className="blog-address-open"
-                aria-label={`打开 ${blog.name} 的${label}`}
+                aria-label={openLabel}
                 aria-describedby={ids[kind]}
                 disabled={disabled || !onOpenLink}
                 onClick={() => {

@@ -359,6 +359,7 @@ describe("first-run diagnostics", () => {
       configurable: true,
       value: {
         blogs: { list: listBlogs },
+        lifecycle: { onBeforeClose: vi.fn(() => () => undefined) },
         workspace: { inspectSafety: inspect, inspect: vi.fn(), repair: vi.fn() },
         notes: { list },
         images: {

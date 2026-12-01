@@ -1511,6 +1511,39 @@ button {
   align-items: center;
   gap: 18px;
 }
+.settings-trigger {
+  display: inline-flex;
+  flex: none;
+  min-height: 27px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #c7d0d9;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.settings-trigger:hover {
+  border-color: #3a4452;
+  background: #252c35;
+}
+.settings-trigger svg {
+  color: #8bd5ca;
+}
+.settings-update-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8bd5ca;
+}
+.startup-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .status-item {
   display: flex;
   align-items: center;

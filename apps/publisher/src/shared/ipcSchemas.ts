@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { appPreferencesSchema, appSettingsSnapshotSchema, appUpdateStatusSchema } from "./appSettings"
 import { NATIVE_BLOG_FRAMEWORKS, normalizeAppearanceSettings, type AppearanceSettings } from "./appearance"
 import { componentTypographySchema } from "./appearanceComponentTypography"
 import {
@@ -1077,6 +1078,11 @@ export const trashRecoveryUpdateSchema = z
 type RequestChannel = (typeof IPC_CHANNELS.requests)[keyof typeof IPC_CHANNELS.requests]
 
 export const IPC_SUCCESS_SCHEMAS = {
+  [IPC_CHANNELS.requests.settingsRead]: appSettingsSnapshotSchema,
+  [IPC_CHANNELS.requests.settingsSave]: appPreferencesSchema,
+  [IPC_CHANNELS.requests.settingsCheckUpdate]: appUpdateStatusSchema,
+  [IPC_CHANNELS.requests.settingsDownloadUpdate]: appUpdateStatusSchema,
+  [IPC_CHANNELS.requests.settingsInstallUpdate]: z.undefined(),
   [IPC_CHANNELS.requests.workspaceInspectSafety]: workspaceInspectionSchema,
   [IPC_CHANNELS.requests.workspaceInspect]: workspaceInspectionSchema,
   [IPC_CHANNELS.requests.workspaceRepair]: workspaceRepairReceiptSchema,
