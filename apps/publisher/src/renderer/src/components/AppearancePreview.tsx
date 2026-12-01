@@ -7,6 +7,8 @@ interface AppearancePreviewProps {
   readonly state: "idle" | "updating" | "ready" | "error"
   readonly previewTarget?: AppearancePreviewTarget
   readonly pageWidthPx?: number
+  readonly rebuilding?: boolean
+  readonly onLoad?: () => void
 }
 
 const stateLabels: Readonly<Record<AppearanceState, string>> = {
@@ -20,6 +22,8 @@ export function AppearancePreview({
   state,
   previewTarget,
   pageWidthPx,
+  rebuilding,
+  onLoad,
 }: AppearancePreviewProps): React.JSX.Element {
   const targetDescription = previewTarget
     ? `当前强制预览：${APPEARANCE_COMPONENTS[previewTarget.componentId].label}（${stateLabels[previewTarget.state]}状态）`
@@ -27,7 +31,7 @@ export function AppearancePreview({
   const desktopWidth = Math.max(1280, (pageWidthPx ?? 1440) + 48)
 
   return (
-    <section className="appearance-preview" aria-label="实时预览">
+    <section className="appearance-preview" aria-label="实时预览" aria-busy={rebuilding}>
       <div className="appearance-preview-heading">
         <div>
           <strong>本地实时预览</strong>
@@ -36,9 +40,16 @@ export function AppearancePreview({
             <small className="appearance-preview-target">{targetDescription}</small>
           ) : null}
         </div>
-        {previewUrl && state === "updating" ? <span role="status">正在更新预览…</span> : null}
-        {previewUrl && state === "ready" ? <span role="status">实时预览已更新</span> : null}
-        {previewUrl && state === "error" ? <span role="alert">实时预览暂时无法更新</span> : null}
+        {rebuilding ? <span role="status">正在重建本地预览…</span> : null}
+        {!rebuilding && previewUrl && state === "updating" ? (
+          <span role="status">正在更新预览…</span>
+        ) : null}
+        {!rebuilding && previewUrl && state === "ready" ? (
+          <span role="status">实时预览已更新</span>
+        ) : null}
+        {!rebuilding && previewUrl && state === "error" ? (
+          <span role="alert">实时预览暂时无法更新</span>
+        ) : null}
       </div>
       {previewUrl ? (
         <ScaledPreviewFrame
@@ -46,6 +57,7 @@ export function AppearancePreview({
           sandbox="allow-same-origin allow-scripts"
           src={previewUrl}
           desktopWidth={desktopWidth}
+          onLoad={onLoad}
         />
       ) : (
         <div className="appearance-preview-unavailable">

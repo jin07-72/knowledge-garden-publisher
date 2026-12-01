@@ -1,4 +1,7 @@
 import { z } from "zod"
+import { classifyNativeArticle } from "./services/nativeArticleSource"
+import { supportsNativeArticleManagement, type NativeBlogFramework } from "../shared/appearance"
+import { blogCreateLocalRequestSchema } from "../shared/ipcSchemas"
 import {
   IPC_CHANNELS,
   MANAGED_NOTE_PATH_PATTERN,
@@ -14,6 +17,8 @@ import {
   type BlogAddLocalRequest,
   type BlogCandidateInspection,
   type BlogCandidateSelection,
+  type BlogCreateLocalReceipt,
+  type BlogCreateLocalRequest,
   type BlogCloneRequest,
   type BlogIdRequest,
   type BlogImportProgress,
@@ -194,6 +199,7 @@ export interface PublisherIpcServices {
     list(): Promise<BlogRegistryStatus>
     chooseLocal(): Promise<BlogCandidateSelection | undefined>
     addLocal(request: BlogAddLocalRequest): Promise<BlogRegistryView>
+    createLocal?(request: BlogCreateLocalRequest): Promise<BlogCreateLocalReceipt | undefined>
     recoverLocal(request: BlogAddLocalRequest): Promise<BlogRegistryView>
     clone(request: BlogCloneRequest): Promise<BlogImportReceipt>
     cancelImport(): Promise<void>
@@ -215,6 +221,7 @@ export interface RegisterPublisherIpcOptions {
   readonly isTrustedSender: (event: unknown) => boolean
   readonly eventTargets: () => readonly IpcEventTarget[]
   readonly includeBlogManagement?: boolean
+  readonly nativeFramework?: NativeBlogFramework
 }
 
 function bestEffortCleanup(actions: readonly (() => void)[]): void {
@@ -459,6 +466,9 @@ function secureHandler<Input, Output>(
       if (!output.success) return serializeFailure(undefined)
       return { ok: true, value: output.data as Output }
     } catch (error) {
+      if (channel === IPC_CHANNELS.requests.blogsCreateLocal && !(error instanceof BlogImportError)) {
+        return serializeFailure(error)
+      }
       return serializeFailure(error, channel.startsWith("garden:blogs:"))
     }
   }
@@ -490,6 +500,13 @@ function blogRequestHandlers(
         blogAddLocalRequestSchema,
         isTrustedSender,
         (request) => services.addLocal(request),
+      ),
+    ],
+    [
+      IPC_CHANNELS.requests.blogsCreateLocal,
+      secureHandler(
+        IPC_CHANNELS.requests.blogsCreateLocal, blogCreateLocalRequestSchema, isTrustedSender,
+        (request) => services.createLocal ? services.createLocal(request) : serviceUnavailable(),
       ),
     ],
     [
@@ -595,6 +612,10 @@ function unavailableBlogRequestHandlers(
   isTrustedSender: (event: unknown) => boolean,
 ): ReadonlyArray<readonly [string, RequestHandler]> {
   return [
+    [
+      IPC_CHANNELS.requests.blogsCreateLocal,
+      secureHandler(IPC_CHANNELS.requests.blogsCreateLocal, blogCreateLocalRequestSchema, isTrustedSender, serviceUnavailable),
+    ],
     [
       IPC_CHANNELS.requests.blogsUpdateWebsite,
       secureHandler(
@@ -800,7 +821,11 @@ export function registerLifecycleIpc(options: {
 
 /** Registers the complete and finite publisher IPC surface and returns an idempotent disposer. */
 export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () => void {
-  const { ipcMain, services, isTrustedSender, eventTargets } = options
+  const { ipcMain, services, isTrustedSender, eventTargets, nativeFramework } = options
+  const editablePath = nativeFramework
+    ? z.string().max(512).refine((path) => Boolean(classifyNativeArticle(nativeFramework, path)))
+    : notePathSchema
+  const editablePathRequest = notePathRequestSchema.extend({ path: editablePath })
   const handlers: ReadonlyArray<readonly [string, RequestHandler]> = [
     ...(options.includeBlogManagement === false
       ? []
@@ -883,14 +908,14 @@ export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () =
       IPC_CHANNELS.requests.notesRead,
       secureHandler(
         IPC_CHANNELS.requests.notesRead,
-        notePathRequestSchema,
+        editablePathRequest,
         isTrustedSender,
         (request) => services.notes.read(request),
       ),
     ],
     [
       IPC_CHANNELS.requests.notesSave,
-      secureHandler(IPC_CHANNELS.requests.notesSave, noteSaveSchema, isTrustedSender, (request) =>
+      secureHandler(IPC_CHANNELS.requests.notesSave, noteSaveSchema.extend({ path: editablePath }), isTrustedSender, (request) =>
         services.notes.save(request),
       ),
     ],
@@ -925,7 +950,7 @@ export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () =
       IPC_CHANNELS.requests.notesTrash,
       secureHandler(
         IPC_CHANNELS.requests.notesTrash,
-        notePathRequestSchema,
+        supportsNativeArticleManagement(nativeFramework) ? editablePathRequest : notePathRequestSchema,
         isTrustedSender,
         (request) => services.notes.trash(request),
       ),
@@ -934,7 +959,7 @@ export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () =
       IPC_CHANNELS.requests.notesRecoveryGet,
       secureHandler(
         IPC_CHANNELS.requests.notesRecoveryGet,
-        notePathRequestSchema,
+        editablePathRequest,
         isTrustedSender,
         (request) => services.notes.recovery.get(request),
       ),
@@ -943,7 +968,7 @@ export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () =
       IPC_CHANNELS.requests.notesRecoveryWrite,
       secureHandler(
         IPC_CHANNELS.requests.notesRecoveryWrite,
-        noteRecoveryWriteSchema,
+        noteRecoveryWriteSchema.extend({ path: editablePath }),
         isTrustedSender,
         (request) => services.notes.recovery.write(request),
       ),
@@ -952,7 +977,7 @@ export function registerPublisherIpc(options: RegisterPublisherIpcOptions): () =
       IPC_CHANNELS.requests.notesRecoveryDiscard,
       secureHandler(
         IPC_CHANNELS.requests.notesRecoveryDiscard,
-        noteRecoveryDiscardSchema,
+        noteRecoveryDiscardSchema.extend({ path: editablePath }),
         isTrustedSender,
         (request) => services.notes.recovery.discard(request),
       ),

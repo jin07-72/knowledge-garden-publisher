@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { supportsNativeArticleManagement, type NativeBlogFramework } from "../shared/appearance"
 import type {
   AppError,
   PreviewStatus,
@@ -26,6 +27,7 @@ import {
   writeEditorRecovery,
 } from "./services/editorRecovery"
 import { scanNotes } from "./services/noteIndex"
+import { createNativeArticles } from "./services/nativeArticles"
 import {
   inspectWorkspace,
   inspectWorkspaceSafety,
@@ -66,6 +68,7 @@ export interface PreviewServicePort {
   stop(): Promise<PreviewStatus>
   getStatus(): PreviewStatus
   subscribe(listener: (status: PreviewStatus) => void): () => void
+  verifyAppearance?(): Promise<void>
 }
 
 export function createE2ePreviewService(): PreviewServicePort & { dispose(): Promise<void> } {
@@ -120,6 +123,9 @@ export interface PublisherServiceDependencies {
   readonly trash: TrashAdapter
   readonly isTracked: (workspace: string, path: string) => Promise<boolean>
   readonly preview: PreviewServicePort
+  readonly nativeFramework?: NativeBlogFramework
+  readonly refreshNativePreview?: () => void
+  readonly nativeTrashDirectory?: string
   readonly appearanceFactory?: (options: {
     readonly workspace: string
     readonly preview: PreviewServicePort
@@ -220,8 +226,16 @@ export async function createPublisherServices(
   dependencies: PublisherServiceDependencies,
 ): Promise<PublisherRuntimeServices> {
   const { workspace, trash, preview, isTracked } = dependencies
+  const native = dependencies.nativeFramework
+  const nativeArticles = native && createNativeArticles(workspace, native)
+  const quartzOnly = async (): Promise<never> => {
+    throw unavailable("此功能目前仅适用于 Quartz 博客")
+  }
   const ownsChangeScanner = dependencies.changeScanner === undefined
-  const changeScanner = dependencies.changeScanner ?? createChangeScanner({ workspace })
+  const changeScanner = dependencies.changeScanner ?? (native
+    ? { list: async () => ({ groups: [], blockedReason: "请使用博客原有的发布流程。" }),
+        cancel: async () => undefined, dispose: async () => undefined }
+    : createChangeScanner({ workspace }))
   let domains: DomainCatalog | undefined
   let deploymentHistory: DeploymentHistoryService | undefined
   let images: ImageLibraryService | undefined
@@ -289,7 +303,12 @@ export async function createPublisherServices(
     throw primary
   }
   try {
-    domains = (dependencies.domainCatalogFactory ?? createDomainCatalog)({ workspace, trash })
+    domains = native ? {
+      list: async () => [],
+      require: quartzOnly, create: quartzOnly, rename: quartzOnly,
+      updateMetadata: quartzOnly, remove: quartzOnly,
+      assertIdle: async () => undefined, dispose: async () => undefined,
+    } : (dependencies.domainCatalogFactory ?? createDomainCatalog)({ workspace, trash })
     deploymentHistory =
       dependencies.deploymentHistory ??
       createDeploymentHistoryService({ workspace, openExternal: dependencies.openExternal })
@@ -340,7 +359,7 @@ export async function createPublisherServices(
     emitPublish = (progress: PublishProgress): void => {
       for (const listener of publishListeners) listener(progress)
     }
-    publisher = dependencies.publisherFactory?.(emitPublish)
+    if (!native) publisher = dependencies.publisherFactory?.(emitPublish)
   } catch (primary) {
     return rollbackConstruction(primary)
   }
@@ -443,6 +462,7 @@ export async function createPublisherServices(
           runtime: dependencies.runtime,
         }),
       repair: (request) => {
+        if (native) return quartzOnly()
         if (!dependencies.runtime) return reject("Dependency repair")
         return repairWorkspace(workspace, request, { runtime: dependencies.runtime })
       },
@@ -454,28 +474,51 @@ export async function createPublisherServices(
         return () => recoveryListeners.delete(listener)
       },
       list: async () => {
+        if (nativeArticles) return nativeArticles.list()
         startRecovery()
         return scanNotes(workspace)
       },
-      read: (request) => readNote({ workspace, ...request }),
-      save: (request) => saveNote({ workspace, recoveryTrash: trash, ...request }),
-      create: (request) => createNote({ workspace, ...request }),
+      read: (request) => nativeArticles ? nativeArticles.read(request.path) : readNote({ workspace, ...request }),
+      save: async (request) => {
+        if (!nativeArticles) return saveNote({ workspace, recoveryTrash: trash, ...request })
+        const receipt = await nativeArticles.save(request)
+        dependencies.refreshNativePreview?.()
+        return receipt
+      },
+      create: async (request) => {
+        if (!nativeArticles) return createNote({ workspace, ...request })
+        if (!supportsNativeArticleManagement(native)) return quartzOnly()
+        const receipt = await nativeArticles.create(request)
+        dependencies.refreshNativePreview?.()
+        return receipt
+      },
       rename: async (request) => {
+        if (native) return quartzOnly()
         const plan = await planRename({ workspace, ...request })
         return executeRename(plan, { workspace, transactionTrash: trash })
       },
       changeVisibility: async (request) => {
+        if (native) return quartzOnly()
         const plan = await planVisibilityChange({ workspace, ...request })
         return executeVisibilityChange(plan, { workspace, transactionTrash: trash })
       },
-      trash: (request) => trashManagedNote({ workspace, trash, isTracked, ...request }),
+      trash: async (request) => {
+        if (!nativeArticles) return trashManagedNote({ workspace, trash, isTracked, ...request })
+        if (!supportsNativeArticleManagement(native)) return quartzOnly()
+        const receipt = await nativeArticles.trash(request.path, trash, dependencies.nativeTrashDirectory)
+        dependencies.refreshNativePreview?.()
+        return receipt
+      },
       recovery: {
-        get: (request) => getEditorRecovery(workspace, request),
-        write: (request) => writeEditorRecovery(workspace, request),
-        discard: (request) => discardEditorRecovery(workspace, request, trash),
+        get: (request) => getEditorRecovery(workspace, request, {}, nativeArticles?.read),
+        write: (request) => writeEditorRecovery(workspace, request, nativeArticles?.read),
+        discard: (request) => discardEditorRecovery(workspace, request, trash, nativeArticles?.read),
       },
     },
-    images: imageLibrary,
+    images: native ? {
+      open: quartzOnly, select: quartzOnly, commit: quartzOnly,
+      preview: quartzOnly, delete: quartzOnly, copyMarkdown: quartzOnly,
+    } : imageLibrary,
     preview: {
       start: (request) => preview.start({ workspace, ...request }),
       stop: () => preview.stop(),

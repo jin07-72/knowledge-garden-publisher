@@ -64,6 +64,15 @@ test("patches the Pixi runtime without mutating a shared package-store hardlink"
     assert.match(patched, /--publisher-graph-node/)
     assert.match(patched, /--publisher-graph-text/)
     assert.match(patched, /publisherGraphRefreshColors/)
+    assert.match(patched, /label\.style\.fontFamily=Ne/)
+    assert.match(
+      patched,
+      /document\.addEventListener\("publisher-appearance-change",publisherGraphScheduleRefresh\)/,
+    )
+    assert.match(
+      patched,
+      /document\.removeEventListener\("publisher-appearance-change",publisherGraphScheduleRefresh\)/,
+    )
     assert.match(patched, /publisherGraphHoverTarget=_\.closest\("\.graph-outer"\)\|\|_/)
     assert.match(
       patched,
@@ -94,6 +103,25 @@ test("patches the Pixi runtime without mutating a shared package-store hardlink"
 
     assert.equal(await patchQuartzGraphComponentColors(root), "already-patched")
     assert.equal(await readFile(runtimePath, "utf8"), patched)
+  })
+})
+
+test("patches the separate components export Quartz uses", async () => {
+  await withGraphPackage({}, async ({ root, runtimePath }) => {
+    const dist = join(root, "node_modules", "@quartz-community", "graph", "dist")
+    const componentsRuntime = join(dist, "components", "index.js")
+    await mkdir(join(dist, "components"))
+    await link(runtimePath, componentsRuntime)
+    await writeFile(
+      join(dist, "..", "package.json"),
+      JSON.stringify({
+        version: "1.0.0",
+        exports: { "./components": { import: "./dist/components/index.js" } },
+      }),
+    )
+    assert.equal(await patchQuartzGraphComponentColors(root), "patched")
+    assert.match(await readFile(componentsRuntime, "utf8"), /publisher-appearance-change/)
+    assert.equal(await patchQuartzGraphComponentColors(root), "already-patched")
   })
 })
 

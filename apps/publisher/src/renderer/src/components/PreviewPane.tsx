@@ -3,6 +3,7 @@ import { Monitor, RefreshCw, TriangleAlert } from "lucide-react"
 import type { NoteSummary, PreviewStatus } from "../../../shared/contracts"
 import { HistoryView, type HistorySnapshot } from "./HistoryView"
 import { LocalNotePreview } from "./PrivateNotePreview"
+import { nativeBlogFrameworkNames, type NativeBlogFramework } from "../../../shared/appearance"
 import {
   revealPreviewSelection,
   type PreviewNavigationRequest,
@@ -15,6 +16,8 @@ interface PreviewPaneProps {
   readonly note?: NoteSummary
   readonly markdown?: string
   readonly preview: PreviewStatus
+  readonly nativeFramework?: NativeBlogFramework
+  readonly onStartPreview?: () => void
   readonly publicWebsiteUrl?: string
   readonly onLoadHistory: (requestId: string) => Promise<HistorySnapshot>
   readonly onCancelHistory: (requestId: string) => Promise<void>
@@ -32,6 +35,8 @@ export function PreviewPane({
   note,
   markdown,
   preview,
+  nativeFramework,
+  onStartPreview,
   publicWebsiteUrl,
   onLoadHistory,
   onCancelHistory,
@@ -43,6 +48,7 @@ export function PreviewPane({
 }: PreviewPaneProps): React.JSX.Element {
   const [tab, setTab] = useState<PreviewTab>("note")
   const [exactPreviewLoad, setExactPreviewLoad] = useState(0)
+  const [nativeSiteGeneration, setNativeSiteGeneration] = useState(0)
   const fallbackArticle = useRef<HTMLElement>(null)
   const latestNavigationId = useRef<number | undefined>(undefined)
   const navigationCleanup = useRef<(() => void) | undefined>(undefined)
@@ -66,11 +72,11 @@ export function PreviewPane({
     }
   })()
   const baseUrl =
-    preview.state === "ready" || preview.state === "building"
+    preview.state === "ready" || preview.state === "building" || (nativeFramework && preview.state === "error")
       ? (preview.url ?? preview.lastSuccessfulUrl)
       : undefined
   const noteUrl = (() => {
-    if (!note || !baseUrl) return undefined
+    if (!note || !baseUrl || nativeFramework) return undefined
     try {
       const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`
       return new URL(
@@ -81,6 +87,10 @@ export function PreviewPane({
       return undefined
     }
   })()
+  useEffect(() => {
+    if (nativeFramework && preview.state === "ready") setNativeSiteGeneration(preview.generation)
+  }, [nativeFramework, preview.state, preview.generation])
+  const frameworkName = nativeFramework ? nativeBlogFrameworkNames[nativeFramework] : "Quartz"
 
   useEffect(() => {
     if (!navigation) return
@@ -145,7 +155,7 @@ export function PreviewPane({
     { id: "note", label: "当前笔记" },
     { id: "site", label: "全站本地" },
     { id: "public", label: "线上公开站" },
-    { id: "history", label: "历史" },
+    ...(!nativeFramework ? [{ id: "history" as const, label: "历史" }] : []),
   ]
 
   return (
@@ -198,10 +208,13 @@ export function PreviewPane({
             正在重建；当前显示上次成功版本。
           </div>
         ) : null}
-        {tab === "site" && preview.state === "error" ? (
+        {(tab === "site" || (nativeFramework && tab === "note")) && preview.state === "error" ? (
           <div className="preview-banner" role="alert">
             <TriangleAlert size={16} />
-            {preview.error?.message ?? "Quartz 预览暂时不可用。"}
+            {preview.error?.message ?? `${frameworkName} 预览暂时不可用。`}
+            {nativeFramework && onStartPreview ? (
+              <button type="button" onClick={onStartPreview}>重新构建</button>
+            ) : null}
           </div>
         ) : null}
         {tab === "note" && note && noteUrl ? (
@@ -232,13 +245,13 @@ export function PreviewPane({
         {tab === "note" && note && !noteUrl ? (
           <div className="local-note-preview-shell" aria-label={`${note.title}的备用预览`}>
             <div className="local-note-preview-banner local-note-preview-fallback">
-              <strong>Quartz 暂不可用，当前显示简化预览</strong>
-              <span>本地预览恢复后会自动显示博客的完整样式。</span>
+              <strong>{nativeFramework ? "Markdown 正文预览" : "Quartz 暂不可用，当前显示简化预览"}</strong>
+              <span>{nativeFramework ? "在「全站本地」查看博客主题和站点导航。" : "本地预览恢复后会自动显示博客的完整样式。"}</span>
             </div>
             <LocalNotePreview
               markdown={markdown}
               title={note.title}
-              privateNote={note.visibility === "private"}
+              privateNote={!nativeFramework && note.visibility === "private"}
               articleRef={fallbackArticle}
             />
           </div>
@@ -252,7 +265,8 @@ export function PreviewPane({
         ) : null}
         {tab === "site" && baseUrl ? (
           <iframe
-            title="Quartz 本地全站预览"
+            key={nativeFramework ? nativeSiteGeneration : undefined}
+            title={`${frameworkName} 本地全站预览`}
             src={baseUrl}
             sandbox="allow-same-origin allow-scripts"
           />
@@ -260,6 +274,14 @@ export function PreviewPane({
         {tab === "site" && !baseUrl ? (
           <div className="empty-state">
             <strong>本地全站尚未就绪</strong>
+            {nativeFramework && preview.state === "stopped" && onStartPreview ? (
+              <>
+                <span>启动时会运行此项目的 {frameworkName} 构建，请确认你信任该项目。</span>
+                <button className="secondary-button" type="button" onClick={onStartPreview}>
+                  启动本地预览
+                </button>
+              </>
+            ) : null}
           </div>
         ) : null}
         {tab === "public" && publicUrl ? (

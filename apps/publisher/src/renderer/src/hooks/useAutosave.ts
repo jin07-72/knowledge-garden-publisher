@@ -149,7 +149,7 @@ export function useAutosave(options: {
           }
           if (
             result.value.path !== latest.current.document.path ||
-            result.value.contentHash !== (await sha256(markdown))
+            (result.value.editorContentHash ?? result.value.contentHash) !== (await sha256(markdown))
           ) {
             if (mounted.current) {
               setError({ code: "INTERNAL_ERROR", message: "保存结果无效，未更新编辑版本。" })

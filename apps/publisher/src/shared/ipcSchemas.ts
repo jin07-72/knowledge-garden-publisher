@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { normalizeAppearanceSettings, type AppearanceSettings } from "./appearance"
+import { NATIVE_BLOG_FRAMEWORKS, normalizeAppearanceSettings, type AppearanceSettings } from "./appearance"
+import { componentTypographySchema } from "./appearanceComponentTypography"
 import {
   APPEARANCE_COMPONENTS,
   APPEARANCE_STATES,
@@ -369,6 +370,7 @@ const appearanceTypographySchema = z
     body: appearanceFontSchema,
     code: appearanceFontSchema,
     baseSizePx: z.number().finite().min(10).max(32),
+    titleSizePx: z.number().finite().min(12).max(80).optional(),
     lineHeight: z.number().finite().min(1).max(3),
   })
   .strict()
@@ -393,6 +395,7 @@ export const appearanceSettingsSchema: z.ZodType<AppearanceSettings> = z
     background: appearanceBackgroundSchema,
     colors: appearanceColorsSchema,
     componentColors: appearanceComponentColorsRequestSchema,
+    componentTypography: componentTypographySchema.optional(),
     typography: appearanceTypographySchema,
     layout: appearanceLayoutSchema,
     customCss: appearanceCustomCssSchema,
@@ -614,7 +617,10 @@ const warningSchema = z
   .object({ code: z.string().min(1).max(128), message: z.string().min(1).max(1_000) })
   .strip()
 const capabilitiesSchema = z
-  .object({ files: z.boolean(), preview: z.boolean(), git: z.boolean(), publish: z.boolean() })
+  .object({
+    framework: z.enum(NATIVE_BLOG_FRAMEWORKS).optional(),
+    files: z.boolean(), preview: z.boolean(), git: z.boolean(), publish: z.boolean(),
+  })
   .strip()
 const workspaceIssueSchema = z
   .object({
@@ -704,6 +710,7 @@ const noteWriteReceiptSchema = z
     updatedAt: z.string().min(1).max(64),
     mtimeMs: z.number().finite().nonnegative(),
     contentHash: hashSchema,
+    editorContentHash: hashSchema.optional(),
     warnings: z.array(warningSchema).max(100).optional(),
   })
   .strip()
@@ -730,6 +737,7 @@ const noteTransactionReceiptSchema = z
 const noteTrashReceiptSchema = z
   .object({
     path: pathSchema,
+    recoveryPath: z.string().min(1).max(1024).optional(),
     pendingPublicDeletion: pathSchema.optional(),
     historyWarning: z.boolean(),
     attachmentCleanup: z.discriminatedUnion("status", [
@@ -800,6 +808,7 @@ const appearanceResponseSettingsSchema: z.ZodType<AppearanceSettings> = z
     background: appearanceResponseBackgroundSchema,
     colors: appearanceColorsSchema.strip(),
     componentColors: appearanceComponentColorsResponseSchema,
+    componentTypography: componentTypographySchema.optional(),
     typography: appearanceTypographySchema.strip(),
     layout: appearanceLayoutSchema.strip(),
     customCss: appearanceCustomCssSchema,
@@ -808,7 +817,7 @@ const appearanceResponseSettingsSchema: z.ZodType<AppearanceSettings> = z
   .transform(normalizeAppearanceSettings)
 const appearanceSnapshotSchema: z.ZodType<AppearanceSnapshot> = z
   .object({
-    framework: z.enum(["quartz", "hugo", "hexo", "unknown"]),
+    framework: z.enum(["quartz", ...NATIVE_BLOG_FRAMEWORKS, "unknown"]),
     supported: z.boolean(),
     settings: appearanceResponseSettingsSchema,
     baselineHash: hashSchema,
@@ -1005,9 +1014,23 @@ const blogRegistryViewSchema = z
 const blogRegistryStatusSchema = blogRegistryViewSchema.extend({
   activeAvailability: z.enum(["available", "unavailable"]),
 })
+export const blogCreateLocalRequestSchema = z.strictObject({
+  framework: z.enum(["quartz", ...NATIVE_BLOG_FRAMEWORKS]),
+  name: z.string().trim().min(1).max(80).refine((name) => !/[\u0000-\u001f\u007f-\u009f]/.test(name)),
+  slug: z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .refine((slug) => !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)),
+})
+const blogCreateLocalReceiptSchema = z.strictObject({
+  registry: blogRegistryViewSchema,
+  id: blogIdSchema,
+  path: blogPathSchema,
+})
 const blogCandidateInspectionSchema = z.discriminatedUnion("valid", [
   z
-    .object({ valid: z.literal(true), canonicalPath: blogPathSchema, needsInstall: z.boolean() })
+    .object({
+      valid: z.literal(true), canonicalPath: blogPathSchema, needsInstall: z.boolean(),
+      framework: z.enum(NATIVE_BLOG_FRAMEWORKS).optional(),
+    })
     .strip(),
   z
     .object({
@@ -1104,6 +1127,7 @@ export const IPC_SUCCESS_SCHEMAS = {
   [IPC_CHANNELS.requests.blogsList]: blogRegistryStatusSchema,
   [IPC_CHANNELS.requests.blogsChooseLocal]: blogCandidateSelectionSchema.optional(),
   [IPC_CHANNELS.requests.blogsAddLocal]: blogRegistryViewSchema,
+  [IPC_CHANNELS.requests.blogsCreateLocal]: blogCreateLocalReceiptSchema.optional(),
   [IPC_CHANNELS.requests.blogsRecoverLocal]: blogRegistryViewSchema,
   [IPC_CHANNELS.requests.blogsClone]: blogImportReceiptSchema,
   [IPC_CHANNELS.requests.blogsCancelImport]: z.undefined(),

@@ -7,6 +7,24 @@ files:
   - out/**/*
   - package.json
 extraResources:
+  - from: ../..
+    to: templates/quartz
+    filter:
+      - quartz/**/*
+      - "!quartz/**/.*"
+      - "!quartz/**/.*/**"
+      - "!quartz/cli/tui/dist{,/**}"
+      - LICENSE.txt
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - quartz.ts
+      - quartz.config.yaml
+      - quartz.config.default.yaml
+      - scripts/validate-content.mjs
+      - scripts/content-validation.mjs
+      - scripts/check-built-links.mjs
+      - scripts/patch-quartz-graph-component-colors.mjs
   - from: vendor/node
     to: node
     filter:

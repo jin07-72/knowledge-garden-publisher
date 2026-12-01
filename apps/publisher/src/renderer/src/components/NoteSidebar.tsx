@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { FilePlus2, Search, X } from "lucide-react"
+import { supportsNativeArticleManagement, type NativeBlogFramework } from "../../../shared/appearance"
 import type {
   DomainSummary,
   NoteCreateRequest,
@@ -25,6 +26,7 @@ interface NoteSidebarProps {
   readonly selectedPath?: string
   readonly onSelect: (path: string) => void
   readonly onCreate: (request: NoteCreateRequest) => Promise<string | undefined>
+  readonly nativeFramework?: NativeBlogFramework
   readonly onRetry: () => void
   readonly focusTarget?: React.RefObject<HTMLButtonElement | null>
   readonly separator?: React.ReactNode
@@ -46,10 +48,12 @@ function NewNoteDialog({
   onClose,
   onCreate,
   domains,
+  nativeFramework,
 }: {
   readonly onClose: () => void
   readonly onCreate: NoteSidebarProps["onCreate"]
   readonly domains: readonly DomainSummary[]
+  readonly nativeFramework?: NativeBlogFramework
 }): React.JSX.Element {
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("new-note")
@@ -92,7 +96,7 @@ function NewNoteDialog({
       result = await onCreate({
         title: title.trim(),
         slug: slug.trim(),
-        domain,
+        domain: nativeFramework ? "articles" : domain,
         visibility,
         date: shanghaiCalendarDate(),
         description: normalizedDescription,
@@ -177,7 +181,7 @@ function NewNoteDialog({
             不填写默认为无
           </small>
         </div>
-        <label>
+        {!nativeFramework ? <label>
           领域
           <select
             value={domain}
@@ -189,9 +193,9 @@ function NewNoteDialog({
               </option>
             ))}
           </select>
-        </label>
-        <fieldset>
-          <legend>可见性</legend>
+        </label> : null}
+        {nativeFramework !== "astro" ? <fieldset>
+          <legend>{nativeFramework ? "文章状态" : "可见性"}</legend>
           <label>
             <input
               type="radio"
@@ -200,7 +204,7 @@ function NewNoteDialog({
               checked={visibility === "public"}
               onChange={() => setVisibility("public")}
             />
-            公开
+            {nativeFramework ? "文章" : "公开"}
           </label>
           <label>
             <input
@@ -210,9 +214,9 @@ function NewNoteDialog({
               checked={visibility === "private"}
               onChange={() => setVisibility("private")}
             />
-            私密
+            {nativeFramework ? "草稿" : "私密"}
           </label>
-        </fieldset>
+        </fieldset> : null}
         {error ? (
           <p className="form-error" role="alert">
             {error}
@@ -225,7 +229,7 @@ function NewNoteDialog({
           <button
             type="submit"
             className="primary-button"
-            disabled={busy || !title.trim() || !slug.trim() || !domain}
+            disabled={busy || !title.trim() || !slug.trim() || (!nativeFramework && !domain)}
           >
             创建
           </button>
@@ -276,7 +280,7 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
           <span className="eyebrow">资料库</span>
           <h2>笔记</h2>
         </div>
-        <button
+        {!props.nativeFramework || supportsNativeArticleManagement(props.nativeFramework) ? <button
           ref={(node) => {
             createButton.current = node
             if (props.focusTarget) props.focusTarget.current = node
@@ -287,7 +291,7 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
         >
           <FilePlus2 size={16} aria-hidden="true" />
           新建笔记
-        </button>
+        </button> : null}
       </div>
       {props.loadState === "error" ? (
         <div className="list-error" role="alert" aria-live="assertive">
@@ -308,7 +312,7 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
-      <section className="filter-section" aria-labelledby="domain-filter-title">
+      {!props.nativeFramework ? <section className="filter-section" aria-labelledby="domain-filter-title">
         <h3 id="domain-filter-title">领域</h3>
         <div className="filter-list">
           {[
@@ -326,9 +330,9 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
             </button>
           ))}
         </div>
-      </section>
+      </section> : null}
       <section className="filter-section" aria-labelledby="visibility-filter-title">
-        <h3 id="visibility-filter-title">可见性</h3>
+        <h3 id="visibility-filter-title">{props.nativeFramework ? "文章状态" : "可见性"}</h3>
         <div className="filter-list compact">
           {visibilityFilters.map((item) => (
             <button
@@ -338,7 +342,9 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
               aria-pressed={visibility === item.value}
               onClick={() => setVisibility(item.value)}
             >
-              {item.label}
+              {props.nativeFramework
+                ? item.value === "private" ? "草稿" : item.value === "public" ? "文章" : "全部"
+                : item.label}
             </button>
           ))}
         </div>
@@ -354,16 +360,19 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
               type="button"
               className={`note-row ${props.selectedPath === note.path ? "selected" : ""}`}
               aria-current={props.selectedPath === note.path ? "page" : undefined}
-              aria-label={`${note.title}，${note.visibility === "public" ? "公开" : "私密"}`}
+              aria-label={`${note.title}，${props.nativeFramework
+                ? (note.visibility === "public" ? "文章" : "草稿")
+                : (note.visibility === "public" ? "公开" : "私密")}`}
               onClick={() => props.onSelect(note.path)}
             >
               <span className={`note-dot ${note.visibility}`} aria-hidden="true" />
               <span className="note-copy">
                 <strong>{note.title}</strong>
                 <small>
-                  {(props.domains.find((item) => item.slug === note.domain)?.name ?? note.domain) +
-                    " · " +
-                    note.updatedAt.slice(0, 10)}
+                  {props.nativeFramework
+                    ? note.path.replace(/^(?:content|source\/(?:_posts|_drafts)|_posts|_drafts|src\/content\/blog)\//, "")
+                    : (props.domains.find((item) => item.slug === note.domain)?.name ?? note.domain) +
+                      " · " + note.updatedAt.slice(0, 10)}
                 </small>
               </span>
             </button>
@@ -375,7 +384,8 @@ export function NoteSidebar(props: NoteSidebarProps): React.JSX.Element {
         ) : null}
       </ul>
       {creating ? (
-        <NewNoteDialog onClose={closeCreate} onCreate={props.onCreate} domains={props.domains} />
+        <NewNoteDialog onClose={closeCreate} onCreate={props.onCreate} domains={props.domains}
+          nativeFramework={props.nativeFramework} />
       ) : null}
     </nav>
   )

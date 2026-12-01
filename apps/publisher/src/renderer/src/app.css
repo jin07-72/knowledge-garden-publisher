@@ -1063,7 +1063,8 @@ button {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  /* Keep scrollIntoView inside the iframe; its unscaled box is larger than this viewport. */
+  overflow: clip;
   background: white;
 }
 .scaled-preview-viewport > iframe,
@@ -1672,6 +1673,26 @@ button {
   box-shadow: 0 24px 70px #000c;
 }
 
+.wordpress-dialog { width: min(960px, calc(100vw - 3rem)); }
+.wordpress-body { display: grid; gap: 1rem; }
+.wordpress-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.5fr); gap: 1rem; }
+.wordpress-form, .wordpress-articles { display: grid; align-content: start; gap: .75rem; }
+.wordpress-dialog label { display: grid; gap: .35rem; }
+.wordpress-dialog :is(input:not([type="color"], [type="range"]), textarea, select) {
+  width: 100%; min-width: 0; padding: .6rem; font: inherit; color: inherit;
+  background: var(--editor-bg, #11151a); border: 1px solid var(--border, #39434d); border-radius: 6px;
+}
+.wordpress-dialog textarea { resize: vertical; }
+.wordpress-actions, .wordpress-fields { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.wordpress-list { display: grid; gap: .4rem; padding: 0; margin: 0; list-style: none; max-height: 21rem; overflow: auto; }
+.wordpress-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.wordpress-appearance { display: grid; gap: .75rem; }
+.wordpress-style-preview { padding: .75rem; border-radius: 6px; }
+
+@media (max-width: 670px) {
+  .wordpress-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .appearance-dialog {
   display: grid;
   width: min(96vw, 1500px);
@@ -1712,9 +1733,27 @@ button {
 }
 .appearance-body {
   display: grid;
-  grid-template-columns: minmax(300px, 34%) 1fr;
+  grid-template-columns: var(--split-leading-width, max(300px, 34%)) 10px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+}
+:is(.appearance-body, .component-color-editor) > .pane-separator {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  background: #171c22;
+}
+:is(.appearance-body, .component-color-editor) > .pane-separator::after {
+  left: 50%;
+  transform: translateX(-50%);
+  background: #46515e;
+}
+:is(.appearance-body, .component-color-editor)
+  > .pane-separator:is(:hover, :focus-visible, [data-dragging])::after {
+  background: #8bd5ca;
+}
+.appearance-body:has(> .pane-separator[data-dragging]) iframe {
+  pointer-events: none;
 }
 .appearance-controls,
 .appearance-preview {
@@ -1753,6 +1792,7 @@ button {
   font-size: 12px;
 }
 .appearance-section input[type="text"],
+.appearance-section input[type="number"],
 .appearance-section select,
 .appearance-section textarea {
   min-width: 0;
@@ -1858,6 +1898,12 @@ button {
   min-height: 0;
   border: 0;
   border-radius: 0;
+}
+.appearance-preview[aria-busy="true"] > .scaled-preview-viewport {
+  background: #171c22;
+}
+.appearance-preview[aria-busy="true"] > .scaled-preview-viewport > iframe {
+  visibility: hidden;
 }
 .appearance-preview-unavailable,
 .appearance-state {
@@ -2032,10 +2078,20 @@ button {
 }
 .component-color-editor {
   display: grid;
-  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: var(--split-leading-width, min(105px, 36%)) 10px minmax(0, 1fr);
+  align-items: start;
+  row-gap: 10px;
   min-width: 0;
   min-height: 0;
+}
+.component-color-editor > .pane-separator {
+  align-self: stretch;
+}
+:is(.appearance-body, .component-color-editor)[data-split-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.appearance-body, .component-color-editor)[data-split-stacked] > .pane-separator {
+  display: none;
 }
 .component-color-sidebar,
 .component-color-main {
@@ -2044,7 +2100,13 @@ button {
   gap: 10px;
   min-width: 0;
   min-height: 0;
+  max-height: min(480px, 60vh);
   overflow: auto;
+}
+.component-color-sidebar {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  overflow: hidden;
 }
 .component-color-search {
   display: grid !important;
@@ -2053,7 +2115,7 @@ button {
 }
 .component-color-search input[type="search"] {
   min-width: 0;
-  min-height: 44px;
+  min-height: 34px;
   padding: 8px 9px;
   border: 1px solid #46515e;
   border-radius: 6px;
@@ -2063,7 +2125,6 @@ button {
 .component-color-groups {
   display: grid;
   gap: 10px;
-  max-height: 480px;
   overflow: auto;
   padding-right: 4px;
 }
@@ -2081,14 +2142,53 @@ button {
 }
 .component-color-nav-item,
 .component-color-state-tab {
-  min-height: 44px;
-  padding: 8px 10px;
+  min-height: 32px;
+  padding: 5px 7px;
   border: 1px solid #36404c;
   border-radius: 6px;
   color: #cdd4dc;
   background: #141920;
+  font-size: 12px;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
+}
+.component-settings-section {
+  min-width: 0;
+  border: 1px solid #313943;
+  border-radius: 8px;
+  background: #161b22;
+}
+.component-settings-section > summary {
+  padding: 8px;
+  color: #eef1f4;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.component-settings-section > summary > small {
+  margin-left: 6px;
+  color: #aebbc8;
+  font-variant-numeric: tabular-nums;
+}
+.component-settings-content,
+.component-typography-fields {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid #313943;
+}
+.appearance-section .component-typography-fields label {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.component-typography-fields input[type="number"] {
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .component-color-nav-item-active,
 .component-color-state-tab-active {
@@ -2156,8 +2256,11 @@ button {
     grid-template-columns: 1fr;
     overflow: auto;
   }
-  .component-color-editor {
-    grid-template-columns: 1fr;
+  .appearance-body > .pane-separator {
+    display: none;
+  }
+  .component-color-editor[data-split-stacked] > .component-color-sidebar {
+    max-height: 220px;
   }
   .appearance-controls,
   .appearance-preview {
@@ -2341,6 +2444,7 @@ button {
 .blog-rename-form input,
 .blog-website-form input,
 .blog-clone-form input,
+.blog-clone-form select,
 .blog-candidate-card input {
   width: 100%;
   min-width: 0;

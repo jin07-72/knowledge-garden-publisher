@@ -11,6 +11,8 @@ import {
   type BlogAddLocalRequest,
   type BlogCandidateInspection,
   type BlogCandidateSelection,
+  type BlogCreateLocalRequest,
+  type BlogCreateLocalReceipt,
   type BlogCloneRequest,
   type BlogIdRequest,
   type BlogImportProgress,
@@ -83,6 +85,7 @@ import {
   trashRecoveryUpdateSchema,
 } from "../shared/ipcSchemas"
 import { z } from "zod"
+import { WORDPRESS_REQUEST, wordpressResultSchema, type WordPressClient } from "../shared/wordpress"
 
 export type { GardenApi } from "../shared/contracts"
 
@@ -147,12 +150,20 @@ function subscription<T>(
 
 /** Builds the only renderer-facing capability object. No Electron primitive escapes this closure. */
 export function createGardenApi(ipc: IpcRendererPort): GardenApi {
+  const wordpress: WordPressClient = async (request) => {
+    const reply = ipcResultSchema(wordpressResultSchema).safeParse(await ipc.invoke(WORDPRESS_REQUEST, request))
+    if (!reply.success) throw new Error("WordPress 返回了无效的响应。")
+    if (!reply.data.ok) throw new Error(reply.data.error.message)
+    return reply.data.value
+  }
   const blogs = Object.freeze({
     list: () => invoke<BlogRegistryStatus>(ipc, IPC_CHANNELS.requests.blogsList),
     chooseLocal: () =>
       invoke<BlogCandidateSelection | undefined>(ipc, IPC_CHANNELS.requests.blogsChooseLocal),
     addLocal: (request: BlogAddLocalRequest) =>
       invoke<BlogRegistryView>(ipc, IPC_CHANNELS.requests.blogsAddLocal, request),
+    createLocal: (request: BlogCreateLocalRequest) =>
+      invoke<BlogCreateLocalReceipt | undefined>(ipc, IPC_CHANNELS.requests.blogsCreateLocal, request),
     recoverLocal: (request: BlogAddLocalRequest) =>
       invoke<BlogRegistryView>(ipc, IPC_CHANNELS.requests.blogsRecoverLocal, request),
     clone: (request: BlogCloneRequest) =>
@@ -302,6 +313,7 @@ export function createGardenApi(ipc: IpcRendererPort): GardenApi {
       invoke<void>(ipc, IPC_CHANNELS.requests.historyOpenLink, request),
   })
   return Object.freeze({
+    wordpress: Object.freeze(wordpress),
     blogs,
     lifecycle,
     workspace,

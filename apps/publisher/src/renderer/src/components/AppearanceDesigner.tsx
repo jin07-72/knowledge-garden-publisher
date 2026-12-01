@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { RotateCcw, Undo2, X } from "lucide-react"
-import { cloneAppearancePreset } from "../../../shared/appearance"
+import { cloneAppearancePreset, isNativeBlogFramework, nativeBlogFrameworkNames } from "../../../shared/appearance"
 import type { AppearanceSettings } from "../../../shared/appearance"
 import type {
   AppError,
@@ -11,7 +11,9 @@ import type {
 } from "../../../shared/contracts"
 import { appearanceSettingsSchema } from "../../../shared/ipcSchemas"
 import { AppearanceControls } from "./AppearanceControls"
+import { NativeAppearanceControls } from "./NativeAppearanceControls"
 import { AppearancePreview } from "./AppearancePreview"
+import { ResizableSplitPane } from "./ResizableSplitPane"
 import { ModalShell } from "./ModalShell"
 
 interface AppearanceDesignerProps {
@@ -86,6 +88,8 @@ export function AppearanceDesigner({
   const [busy, setBusy] = useState<"apply" | "undo" | "image" | "close">()
   const [notice, setNotice] = useState<Notice>()
   const [previewState, setPreviewState] = useState<"idle" | "updating" | "ready" | "error">("idle")
+  const [rebuildPreview, setRebuildPreview] = useState<{ url?: string }>()
+  const [previewLoad, setPreviewLoad] = useState(0)
   const closeButton = useRef<HTMLButtonElement>(null)
   const closing = useRef(false)
   const mounted = useRef(true)
@@ -96,12 +100,15 @@ export function AppearanceDesigner({
   const lastFocusSeq = useRef<number | undefined>(undefined)
   const activePreviewUrl = useMemo(() => loopbackPreviewUrl(previewUrl), [previewUrl])
   const sessionPreviewUrl = useMemo(() => {
-    if (!activePreviewUrl) return undefined
-    const url = new URL(activePreviewUrl)
+    const source = rebuildPreview ? rebuildPreview.url : activePreviewUrl
+    if (!source) return undefined
+    const url = new URL(source)
     url.searchParams.set("kgpAppearance", sessionId.current)
     return url.href
-  }, [activePreviewUrl])
+  }, [activePreviewUrl, rebuildPreview])
   const snapshot = loadState.kind === "ready" ? loadState.snapshot : undefined
+  const framework = snapshot?.framework
+  const native = isNativeBlogFramework(framework)
   const validation = useMemo(
     () => (draft ? appearanceSettingsSchema.safeParse(draft) : undefined),
     [draft],
@@ -129,6 +136,10 @@ export function AppearanceDesigner({
 
   useEffect(() => {
     const requestId = ++previewRequestId.current
+    if (rebuildPreview) {
+      setPreviewState("updating")
+      return
+    }
     if (!snapshot?.supported || !sessionPreviewUrl || !draft || !validation?.success) {
       setPreviewState("idle")
       return
@@ -146,7 +157,7 @@ export function AppearanceDesigner({
             url: sessionPreviewUrl,
             sessionId: sessionId.current,
             settings: draft,
-            target: previewTarget,
+            ...(native ? {} : { target: previewTarget }),
           })
           .then((result) => {
             if (!mounted.current || requestId !== previewRequestId.current) return
@@ -160,7 +171,17 @@ export function AppearanceDesigner({
       window.clearTimeout(timer)
       if (previewTimer.current === timer) previewTimer.current = undefined
     }
-  }, [api, draft, previewTarget, sessionPreviewUrl, snapshot?.supported, validation?.success])
+  }, [
+    api,
+    draft,
+    native,
+    previewLoad,
+    previewTarget,
+    rebuildPreview,
+    sessionPreviewUrl,
+    snapshot?.supported,
+    validation?.success,
+  ])
 
   const close = async (): Promise<void> => {
     if (busy || closing.current) return
@@ -224,10 +245,13 @@ export function AppearanceDesigner({
   const apply = async (): Promise<void> => {
     if (!snapshot || !draft || !dirty || !validation?.success || !activePreviewUrl || busy) return
     setBusy("apply")
+    setRebuildPreview({ url: activePreviewUrl })
+    setPreviewTarget(({ componentId, state }) => ({ componentId, state }))
     setNotice(undefined)
     const result = await api.apply({ settings: draft, baselineHash: snapshot.baselineHash })
     if (!mounted.current) return
     setBusy(undefined)
+    setRebuildPreview(undefined)
     if (!result.ok) {
       setNotice({ kind: "error", message: failureMessage(result.error, "apply") })
       return
@@ -241,10 +265,13 @@ export function AppearanceDesigner({
   const undo = async (): Promise<void> => {
     if (!snapshot?.canUndo || busy) return
     setBusy("undo")
+    setRebuildPreview({ url: activePreviewUrl })
+    setPreviewTarget(({ componentId, state }) => ({ componentId, state }))
     setNotice(undefined)
     const result = await api.undo({ baselineHash: snapshot.baselineHash })
     if (!mounted.current) return
     setBusy(undefined)
+    setRebuildPreview(undefined)
     if (!result.ok) {
       setNotice({ kind: "error", message: failureMessage(result.error, "undo") })
       return
@@ -273,7 +300,7 @@ export function AppearanceDesigner({
     >
       <header className="appearance-header">
         <div>
-          <p className="eyebrow">Quartz 本地设计器</p>
+          <p className="eyebrow">{native ? nativeBlogFrameworkNames[framework] : "Quartz"} 本地设计器</p>
           <h2 id="appearance-designer-title">外观设置</h2>
         </div>
         <div className="appearance-header-state">
@@ -313,24 +340,36 @@ export function AppearanceDesigner({
         </div>
       ) : null}
       {snapshot?.supported && draft ? (
-        <div className="appearance-body">
-          <AppearanceControls
-            settings={draft}
-            disabled={Boolean(busy)}
-            onChange={(settings) => {
-              setNotice(undefined)
-              setDraft(settings)
-            }}
-            onChooseBackground={() => void chooseBackground()}
-            onPreviewTargetChange={setPreviewTarget}
-          />
+        <ResizableSplitPane
+          className="appearance-body"
+          label="调整外观设置与预览宽度"
+          minimumLeading={300}
+          minimumTrailing={320}
+          initialFraction={0.34}
+        >
+          {native ? (
+            <NativeAppearanceControls settings={draft} disabled={Boolean(busy)} onChange={setDraft} />
+          ) : (
+            <AppearanceControls
+              settings={draft}
+              disabled={Boolean(busy)}
+              onChange={(settings) => {
+                setNotice(undefined)
+                setDraft(settings)
+              }}
+              onChooseBackground={() => void chooseBackground()}
+              onPreviewTargetChange={setPreviewTarget}
+            />
+          )}
           <AppearancePreview
             previewUrl={sessionPreviewUrl}
             state={previewState}
-            previewTarget={previewTarget}
+            previewTarget={native ? undefined : previewTarget}
             pageWidthPx={draft.layout.pageWidthPx}
+            rebuilding={Boolean(rebuildPreview)}
+            onLoad={() => setPreviewLoad((value) => value + 1)}
           />
-        </div>
+        </ResizableSplitPane>
       ) : null}
 
       {snapshot?.supported ? (

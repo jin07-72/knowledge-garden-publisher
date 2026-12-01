@@ -9,6 +9,36 @@ afterEach(() => {
 })
 
 describe("ComponentColorEditor", () => {
+  it("collapses typography and color independently while retaining the directory values", async () => {
+    const user = userEvent.setup()
+    render(
+      <ComponentColorEditor
+        settings={{
+          ...DEFAULT_APPEARANCE,
+          componentTypography: { tableOfContents: { fontSizePx: 14 } },
+        }}
+        disabled={false}
+        onChange={vi.fn()}
+        onPreviewTargetChange={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByRole("button", { name: "文章目录" }))
+    const typography = screen.getByText("字体与排版", { selector: "summary" })
+    const color = screen.getByText("颜色与状态", { selector: "summary" })
+    const size = screen.getByLabelText(/目录条目字号/)
+    expect(typography.closest("details")).not.toHaveAttribute("open")
+    expect(color.closest("details")).toHaveAttribute("open")
+    await user.click(typography)
+    expect(size).toBeVisible()
+    expect(size).toHaveValue(14)
+    await user.click(color)
+    expect(color.closest("details")).not.toHaveAttribute("open")
+    expect(size).toBeVisible()
+    await user.click(typography)
+    await user.click(typography)
+    expect(size).toHaveValue(14)
+  })
+
   it("keeps slot color options collapsed by default, emits focusSeq on click, and restores inheritance", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()

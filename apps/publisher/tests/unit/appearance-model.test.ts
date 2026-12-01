@@ -34,6 +34,24 @@ const imageSettings = withSettings({
   },
 })
 
+it("keeps component typography local to the selected component", () => {
+  const css = compileAppearanceCss(
+    withSettings({
+      componentTypography: {
+        tableOfContents: { fontSizePx: 14, lineHeight: 1.4, headingSizePx: 19, indentPx: 12 },
+        footer: { fontSizePx: 12 },
+      },
+    }),
+  )
+  expect(css).toContain(
+    ".toc > .toc-content.overflow > li > a { font-size: 14px; line-height: 1.4; }",
+  )
+  expect(css).toContain(".toc > button.toc-header > h3 { font-size: 19px; }")
+  expect(css).toContain(".toc > .toc-content.overflow > .depth-2 { padding-left: 24px; }")
+  expect(css).toContain(".page > #quartz-body > footer { font-size: 12px; }")
+  expect(compileAppearanceCss(DEFAULT_APPEARANCE)).not.toContain("padding-left: 24px;")
+})
+
 describe("appearance presets", () => {
   it("keeps templates immutable and clones every nested value", () => {
     const first = cloneAppearancePreset("paper")

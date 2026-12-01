@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { AppearanceSettings } from "../../../shared/appearance"
 import {
+  componentTypographyFields,
+  supportsComponentTypography,
+} from "../../../shared/appearanceComponentTypography"
+import {
   APPEARANCE_COMPONENTS,
   APPEARANCE_STATES,
   clearComponentColor,
@@ -16,6 +20,7 @@ import {
 } from "../../../shared/appearanceComponents"
 import type { AppearancePreviewTarget } from "../../../shared/contracts"
 import { AppearanceColorPicker } from "./AppearanceColorPicker"
+import { ResizableSplitPane } from "./ResizableSplitPane"
 
 export interface ComponentColorEditorProps {
   readonly settings: AppearanceSettings
@@ -79,6 +84,27 @@ export function ComponentColorEditor({
   const currentComponent = APPEARANCE_COMPONENTS[componentId]
   const supportedStates = currentComponent.states as readonly AppearanceState[]
   const activeState: AppearanceState = supportedStates.includes(state) ? state : "normal"
+  const typography = supportsComponentTypography(componentId)
+    ? settings.componentTypography?.[componentId]
+    : undefined
+
+  const updateTypography = (
+    field: keyof typeof componentTypographyFields,
+    value: number | undefined,
+  ): void => {
+    if (!supportsComponentTypography(componentId)) return
+    const next = { ...settings.componentTypography }
+    const fields = { ...next[componentId] }
+    if (value === undefined) delete fields[field]
+    else fields[field] = value
+    if (Object.keys(fields).length) next[componentId] = fields
+    else delete next[componentId]
+    onChange({
+      ...settings,
+      preset: "custom",
+      componentTypography: Object.keys(next).length ? next : undefined,
+    })
+  }
 
   useEffect(() => {
     if (!supportedStates.includes(state)) {
@@ -150,17 +176,28 @@ export function ComponentColorEditor({
 
   const resetComponentAll = (): void => {
     setExpandedSlot(undefined)
+    const nextTypography = { ...settings.componentTypography }
+    if (supportsComponentTypography(componentId)) delete nextTypography[componentId]
     onChange({
       ...settings,
       preset: "custom",
       componentColors: clearComponentOverrides(settings.componentColors, componentId),
+      ...(settings.componentTypography
+        ? { componentTypography: Object.keys(nextTypography).length ? nextTypography : undefined }
+        : {}),
     })
   }
 
   const slots = Object.entries(currentComponent.slots) as [string, AppearanceSlotDefinition][]
 
   return (
-    <div className="component-color-editor">
+    <ResizableSplitPane
+      className="component-color-editor"
+      label="调整组件列表与设置宽度"
+      minimumLeading={80}
+      minimumTrailing={148}
+      initialFraction={0.28}
+    >
       <div className="component-color-sidebar">
         <label className="component-color-search">
           <span>搜索组件</span>
@@ -215,113 +252,172 @@ export function ComponentColorEditor({
           <button
             type="button"
             className="secondary-button"
-            disabled={disabled || !settings.componentColors[componentId]}
+            disabled={disabled || (!settings.componentColors[componentId] && !typography)}
             onClick={resetComponentAll}
           >
             恢复本组件全部继承
           </button>
         </div>
 
-        <div className="component-color-state-tabs" role="tablist" aria-label="组件状态">
-          {APPEARANCE_STATES.map((candidate) => {
-            const supported = supportedStates.includes(candidate)
-            const selected = candidate === activeState
-            return (
-              <button
-                key={candidate}
-                type="button"
-                role="tab"
-                className={
-                  selected
-                    ? "component-color-state-tab component-color-state-tab-active"
-                    : "component-color-state-tab"
-                }
-                aria-selected={selected}
-                disabled={disabled || !supported}
-                onClick={() => {
-                  if (!supported) return
-                  setState(candidate)
-                  onPreviewTargetChange({
-                    componentId,
-                    state: candidate,
-                    ...(focusSeqRef.current > 0 ? { focusSeq: focusSeqRef.current } : {}),
-                  })
-                }}
-              >
-                {stateLabels[candidate]}
-              </button>
-            )
-          })}
-        </div>
-        <small className="component-color-state-hint">{stateDescriptions[activeState]}</small>
+        {supportsComponentTypography(componentId) ? (
+          <details className="component-settings-section">
+            <summary>
+              字体与排版
+              {typography?.fontSizePx !== undefined ? (
+                <small>{typography.fontSizePx} px</small>
+              ) : null}
+            </summary>
+            <fieldset
+              className="component-typography-fields"
+              aria-label="字体与排版"
+              disabled={disabled}
+            >
+              <small>留空使用默认样式，设置适用于本组件的所有状态。</small>
+              {Object.entries(componentTypographyFields).map(([key, definition]) => {
+                const field = key as keyof typeof componentTypographyFields
+                const isDirectory = componentId === "tableOfContents"
+                if (!isDirectory && (field === "headingSizePx" || field === "indentPx")) return null
+                const label = isDirectory
+                  ? field === "fontSizePx"
+                    ? "目录条目字号"
+                    : field === "lineHeight"
+                      ? "目录条目行高"
+                      : definition.label
+                  : `组件${definition.label}`
+                return (
+                  <label key={field}>
+                    <span>
+                      {label}
+                      {field === "lineHeight" ? "" : "（px）"}
+                    </span>
+                    <input
+                      type="number"
+                      min={definition.min}
+                      max={definition.max}
+                      step={definition.step}
+                      placeholder="默认"
+                      value={typography?.[field] ?? ""}
+                      onChange={(event) =>
+                        updateTypography(
+                          field,
+                          event.currentTarget.value === ""
+                            ? undefined
+                            : event.currentTarget.valueAsNumber,
+                        )
+                      }
+                    />
+                  </label>
+                )
+              })}
+            </fieldset>
+          </details>
+        ) : null}
 
-        <div className="component-color-slots">
-          {slots.map(([slotName, slotDefinition]) => {
-            const resolved: ResolvedComponentColor = resolveComponentColor(
-              settings.componentColors,
-              componentId,
-              activeState as never,
-              slotName as AppearanceComponentSlot,
-            )
-            const resolvedValue =
-              resolved.source === "global"
-                ? settings.colors[resolved.token].toUpperCase()
-                : resolved.value
-            const sourceText =
-              resolved.source === "global"
-                ? `继承全局（${globalTokenLabels[resolved.token]}）`
-                : resolved.source === "state"
-                  ? "已覆盖"
-                  : "继承正常状态"
+        <details className="component-settings-section" open>
+          <summary>颜色与状态</summary>
+          <div className="component-settings-content">
+            <div className="component-color-state-tabs" role="tablist" aria-label="组件状态">
+              {APPEARANCE_STATES.map((candidate) => {
+                const supported = supportedStates.includes(candidate)
+                const selected = candidate === activeState
+                return (
+                  <button
+                    key={candidate}
+                    type="button"
+                    role="tab"
+                    className={
+                      selected
+                        ? "component-color-state-tab component-color-state-tab-active"
+                        : "component-color-state-tab"
+                    }
+                    aria-selected={selected}
+                    disabled={disabled || !supported}
+                    onClick={() => {
+                      if (!supported) return
+                      setState(candidate)
+                      onPreviewTargetChange({
+                        componentId,
+                        state: candidate,
+                        ...(focusSeqRef.current > 0 ? { focusSeq: focusSeqRef.current } : {}),
+                      })
+                    }}
+                  >
+                    {stateLabels[candidate]}
+                  </button>
+                )
+              })}
+            </div>
+            <small className="component-color-state-hint">{stateDescriptions[activeState]}</small>
 
-            return (
-              <div key={slotName} className="component-color-slot-card">
-                <div className="component-color-slot-header">
-                  <div>
-                    <strong>{slotDefinition.label}</strong>
-                    <small>{sourceText}</small>
-                  </div>
-                  <div className="component-color-slot-actions">
-                    <button
-                      type="button"
-                      className="secondary-button component-slot-action-btn"
-                      aria-label={`设置${slotDefinition.label}覆盖`}
+            <div className="component-color-slots">
+              {slots.map(([slotName, slotDefinition]) => {
+                const resolved: ResolvedComponentColor = resolveComponentColor(
+                  settings.componentColors,
+                  componentId,
+                  activeState as never,
+                  slotName as AppearanceComponentSlot,
+                )
+                const resolvedValue =
+                  resolved.source === "global"
+                    ? settings.colors[resolved.token].toUpperCase()
+                    : resolved.value
+                const sourceText =
+                  resolved.source === "global"
+                    ? `继承全局（${globalTokenLabels[resolved.token]}）`
+                    : resolved.source === "state"
+                      ? "已覆盖"
+                      : "继承正常状态"
+
+                return (
+                  <div key={slotName} className="component-color-slot-card">
+                    <div className="component-color-slot-header">
+                      <div>
+                        <strong>{slotDefinition.label}</strong>
+                        <small>{sourceText}</small>
+                      </div>
+                      <div className="component-color-slot-actions">
+                        <button
+                          type="button"
+                          className="secondary-button component-slot-action-btn"
+                          aria-label={`设置${slotDefinition.label}覆盖`}
+                          disabled={disabled}
+                          onClick={() => {
+                            updateSlotColor(slotName, resolvedValue)
+                            setExpandedSlot(slotName)
+                          }}
+                        >
+                          设置覆盖
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button component-slot-action-btn"
+                          aria-label={`${slotDefinition.label}恢复继承`}
+                          disabled={disabled}
+                          onClick={() => {
+                            resetSlotColor(slotName)
+                            if (expandedSlot === slotName) setExpandedSlot(undefined)
+                          }}
+                        >
+                          恢复继承
+                        </button>
+                      </div>
+                    </div>
+                    <AppearanceColorPicker
+                      label={slotDefinition.label}
+                      value={resolvedValue}
+                      allowAlpha={slotDefinition.allowAlpha}
                       disabled={disabled}
-                      onClick={() => {
-                        updateSlotColor(slotName, resolvedValue)
-                        setExpandedSlot(slotName)
-                      }}
-                    >
-                      设置覆盖
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button component-slot-action-btn"
-                      aria-label={`${slotDefinition.label}恢复继承`}
-                      disabled={disabled}
-                      onClick={() => {
-                        resetSlotColor(slotName)
-                        if (expandedSlot === slotName) setExpandedSlot(undefined)
-                      }}
-                    >
-                      恢复继承
-                    </button>
+                      expanded={expandedSlot === slotName}
+                      onExpandedChange={(open) => setExpandedSlot(open ? slotName : undefined)}
+                      onChange={(nextColor) => updateSlotColor(slotName, nextColor)}
+                    />
                   </div>
-                </div>
-                <AppearanceColorPicker
-                  label={slotDefinition.label}
-                  value={resolvedValue}
-                  allowAlpha={slotDefinition.allowAlpha}
-                  disabled={disabled}
-                  expanded={expandedSlot === slotName}
-                  onExpandedChange={(open) => setExpandedSlot(open ? slotName : undefined)}
-                  onChange={(nextColor) => updateSlotColor(slotName, nextColor)}
-                />
-              </div>
-            )
-          })}
-        </div>
+                )
+              })}
+            </div>
+          </div>
+        </details>
       </div>
-    </div>
+    </ResizableSplitPane>
   )
 }

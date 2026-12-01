@@ -26,6 +26,20 @@ const previousPatchedCleanupAnchor =
 const patchedCleanupAnchor =
   'return ou.on("tick",function(){}),ou.restart(),Au(),se(),function(){le=!0,ou.stop(),publisherGraphHoverTarget.removeEventListener("pointerenter",publisherGraphRefreshColors),publisherGraphHoverTarget.removeEventListener("pointerleave",publisherGraphRefreshColors);try{Q.destroy(!0)}catch{}}}'
 
+// Keep the existing Pixi application alive during draft edits. Coalesce updates to one per frame.
+const previewRefreshAnchor = patchedRefreshAnchor.replace(
+  "publisherGraphItem.label.style.fill=ze",
+  "publisherGraphItem.label.style.fill=ze,publisherGraphItem.label.style.fontFamily=Ne",
+)
+const previewPointerAnchor = patchedPointerAnchor.replace(
+  ";if(fu)",
+  ';var publisherGraphRefreshFrame;function publisherGraphScheduleRefresh(){if(publisherGraphRefreshFrame!==void 0)return;publisherGraphRefreshFrame=requestAnimationFrame(function(){publisherGraphRefreshFrame=void 0;publisherGraphRefreshColors()})}document.addEventListener("publisher-appearance-change",publisherGraphScheduleRefresh);publisherGraphScheduleRefresh();if(fu)',
+)
+const previewCleanupAnchor = patchedCleanupAnchor.replace(
+  ";try{Q.destroy",
+  ',document.removeEventListener("publisher-appearance-change",publisherGraphScheduleRefresh);if(publisherGraphRefreshFrame!==void 0)cancelAnimationFrame(publisherGraphRefreshFrame);try{Q.destroy',
+)
+
 const defaultOperations = { readFile, rename, rm, writeFile }
 
 export async function patchQuartzGraphComponentColors(
@@ -34,7 +48,6 @@ export async function patchQuartzGraphComponentColors(
 ) {
   const packageRoot = join(root, "node_modules", "@quartz-community", "graph")
   const packagePath = join(packageRoot, "package.json")
-  const runtimePath = join(packageRoot, "dist", "index.js")
   const packageJson = JSON.parse(await operations.readFile(packagePath, "utf8"))
 
   if (packageJson.version !== expectedVersion) {
@@ -43,12 +56,25 @@ export async function patchQuartzGraphComponentColors(
     )
   }
 
+  // Quartz's component loader imports the separate /components export.
+  const runtimePaths = [join(packageRoot, "dist", "index.js")]
+  if (packageJson.exports?.["./components"]) {
+    runtimePaths.push(join(packageRoot, "dist", "components", "index.js"))
+  }
+  let changed = false
+  for (const runtimePath of runtimePaths) {
+    if ((await patchGraphRuntime(runtimePath, operations)) === "patched") changed = true
+  }
+  return changed ? "patched" : "already-patched"
+}
+
+async function patchGraphRuntime(runtimePath, operations) {
   const source = await operations.readFile(runtimePath, "utf8")
   if (
     source.includes(patchedColorRead) &&
-    source.includes(patchedRefreshAnchor) &&
-    source.includes(patchedPointerAnchor) &&
-    source.includes(patchedCleanupAnchor)
+    source.includes(previewRefreshAnchor) &&
+    source.includes(previewPointerAnchor) &&
+    source.includes(previewCleanupAnchor)
   )
     return "already-patched"
   const colorAnchor = source.includes(originalColorRead)
@@ -57,23 +83,23 @@ export async function patchQuartzGraphComponentColors(
       ? previousPatchedColorRead
       : undefined
   const refreshAnchor = source.includes(patchedRefreshAnchor)
-    ? undefined
+    ? patchedRefreshAnchor
     : source.includes(originalRefreshAnchor)
       ? originalRefreshAnchor
       : undefined
-  const pointerAnchor = source.includes(previousPatchedPointerAnchor)
-    ? previousPatchedPointerAnchor
-    : source.includes(originalPointerAnchor)
-      ? originalPointerAnchor
-      : undefined
-  const cleanupAnchor = source.includes(previousPatchedCleanupAnchor)
-    ? previousPatchedCleanupAnchor
-    : source.includes(originalCleanupAnchor)
-      ? originalCleanupAnchor
-      : undefined
+  const pointerAnchor = [
+    patchedPointerAnchor,
+    previousPatchedPointerAnchor,
+    originalPointerAnchor,
+  ].find((anchor) => source.includes(anchor))
+  const cleanupAnchor = [
+    patchedCleanupAnchor,
+    previousPatchedCleanupAnchor,
+    originalCleanupAnchor,
+  ].find((anchor) => source.includes(anchor))
   if (
     (!source.includes(patchedColorRead) && colorAnchor === undefined) ||
-    (!source.includes(patchedRefreshAnchor) && refreshAnchor === undefined) ||
+    refreshAnchor === undefined ||
     pointerAnchor === undefined ||
     cleanupAnchor === undefined
   ) {
@@ -86,9 +112,9 @@ export async function patchQuartzGraphComponentColors(
   try {
     const patched = source
       .replace(colorAnchor ?? patchedColorRead, patchedColorRead)
-      .replace(refreshAnchor ?? patchedRefreshAnchor, patchedRefreshAnchor)
-      .replace(pointerAnchor, patchedPointerAnchor)
-      .replace(cleanupAnchor, patchedCleanupAnchor)
+      .replace(refreshAnchor, previewRefreshAnchor)
+      .replace(pointerAnchor, previewPointerAnchor)
+      .replace(cleanupAnchor, previewCleanupAnchor)
     await operations.writeFile(temporaryPath, patched)
     await operations.rename(runtimePath, backupPath)
     try {

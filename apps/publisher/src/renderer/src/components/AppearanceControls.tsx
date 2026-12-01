@@ -252,7 +252,7 @@ export function AppearanceControls({
       </fieldset>
 
       <fieldset className="appearance-section">
-        <legend>组件颜色</legend>
+        <legend>组件外观</legend>
         <ComponentColorEditor
           settings={settings}
           disabled={disabled}
@@ -262,7 +262,7 @@ export function AppearanceControls({
       </fieldset>
 
       <fieldset className="appearance-section">
-        <legend>字体</legend>
+        <legend>全局字体</legend>
         {(
           [
             ["header", "标题字体"],
@@ -325,7 +325,7 @@ export function AppearanceControls({
       </fieldset>
 
       <fieldset className="appearance-section">
-        <legend>排版</legend>
+        <legend>全站排版</legend>
         <label>
           <span>正文宽度</span>
           <input

@@ -5,6 +5,7 @@ import { ModalShell } from "./ModalShell"
 
 interface DeleteNoteDialogProps {
   readonly note: NoteSummary
+  readonly native?: boolean
   readonly onClose: () => void
   readonly onDelete: () => Promise<NoteTrashReceipt>
   readonly onDeleted: () => void
@@ -12,6 +13,7 @@ interface DeleteNoteDialogProps {
 
 export function DeleteNoteDialog({
   note,
+  native,
   onClose,
   onDelete,
   onDeleted,
@@ -58,10 +60,12 @@ export function DeleteNoteDialog({
           <strong>{note.title}</strong>
         </p>
         <code>{note.path}</code>
-        <p>
+        {native ? (
+          <p>文章文件将移入系统回收站。系统回收站不可用时，软件会保留本地恢复副本并显示保存位置。</p>
+        ) : <p>
           笔记和归属明确的专属附件会先放入带恢复记录的安全暂存区，再以原名称移入 Windows
           回收站。还原后，应用会按记录放回原路径；冲突项会保留并提示。未能安全清理的附件会明确提示。
-        </p>
+        </p>}
         {note.visibility === "public" ? (
           <p className="delete-public-warning">
             <TriangleAlert size={16} aria-hidden="true" />

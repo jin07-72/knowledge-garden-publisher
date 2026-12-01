@@ -39,6 +39,7 @@ export interface AppearancePreviewManagerPort {
   getStatus(): PreviewStatus
   stop(): Promise<PreviewStatus>
   start(request: { readonly workspace: string }): Promise<PreviewStatus>
+  verifyAppearance?(): Promise<void>
 }
 
 export interface AppearanceServiceDependencies {
@@ -241,6 +242,7 @@ export async function createAppearanceService(
     const verifyBuild = async (): Promise<void> => {
       verificationAttempted = true
       await restartPreview()
+      await dependencies.preview.verifyAppearance?.()
       verifiedSnapshot = await dependencies.adapter.read()
     }
     try {
@@ -304,7 +306,7 @@ export async function createAppearanceService(
         throw error
       }
       if (revision !== previewRevision) return { sessionId: request.sessionId }
-      const css = compileAppearanceCss(request.settings, {
+      const css = dependencies.adapter.previewCss?.(request.settings) ?? compileAppearanceCss(request.settings, {
         imageUrl: stagedImageUrl(request, dependencies.assets),
       })
       return enqueuePreview(async () => {
@@ -313,7 +315,7 @@ export async function createAppearanceService(
           url: request.url,
           sessionId: request.sessionId,
           css,
-          ...(request.target ? { target: request.target } : {}),
+          ...(request.target && !dependencies.adapter.previewCss ? { target: request.target } : {}),
         })
         if (revision !== previewRevision) {
           if (installed) {
@@ -356,6 +358,7 @@ export async function createAppearanceService(
           request.baselineHash,
           staged,
         )
+        await dependencies.adapter.prepareDirectories?.()
         const snapshot = await executeVerifiedMutation(true, (verifyBuild) =>
           executePlan(dependencies.workspace, appearancePlan, verifyBuild),
         )

@@ -143,8 +143,11 @@ async function assertRoot(root: DraftRoot): Promise<void> {
     throw failure("RECOVERY_INVALID", "Recovery data is invalid.")
 }
 
-async function target(workspace: string, path: string): Promise<{ root: DraftRoot; file: string }> {
-  await readNote({ workspace, path })
+type CheckNote = (path: string) => Promise<unknown>
+
+async function target(workspace: string, path: string, checkNote?: CheckNote): Promise<{ root: DraftRoot; file: string }> {
+  if (checkNote) await checkNote(path)
+  else await readNote({ workspace, path })
   const root = await draftRoot(workspace)
   return { root, file: resolve(root.path, draftName(path)) }
 }
@@ -255,10 +258,11 @@ async function syncDirectory(directory: string): Promise<void> {
 export async function writeEditorRecovery(
   workspace: string,
   request: NoteRecoveryWriteRequest,
+  checkNote?: CheckNote,
 ): Promise<NoteRecoveryReceipt> {
   if (Buffer.byteLength(request.markdown, "utf8") > maximumDraftBytes)
     throw failure("INVALID_INPUT", "The recovery content is too large.")
-  const { root, file } = await target(workspace, request.path)
+  const { root, file } = await target(workspace, request.path, checkNote)
   const key = await internalRecoveryKey(workspace, true)
   const draft = {
     version: 1 as const,
@@ -299,8 +303,9 @@ export async function getEditorRecovery(
   workspace: string,
   request: NotePathRequest,
   adapter: EditorRecoveryReadAdapter = {},
+  checkNote?: CheckNote,
 ): Promise<NoteRecovery | undefined> {
-  const { root, file } = await target(workspace, request.path)
+  const { root, file } = await target(workspace, request.path, checkNote)
   try {
     await lstat(file)
   } catch (error) {
@@ -318,8 +323,9 @@ export async function discardEditorRecovery(
   workspace: string,
   request: NoteRecoveryDiscardRequest,
   _trash: TrashAdapter,
+  checkNote?: CheckNote,
 ): Promise<void> {
-  const { root, file } = await target(workspace, request.path)
+  const { root, file } = await target(workspace, request.path, checkNote)
   try {
     await lstat(file)
   } catch (error) {

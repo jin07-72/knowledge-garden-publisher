@@ -9,10 +9,12 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
+import { nativeBlogFrameworkNames } from "../../../shared/appearance"
 import type {
   BlogAddLocalRequest,
   BlogCandidateSelection,
   BlogCloneRequest,
+  BlogCreateLocalRequest,
   BlogImportProgress,
   BlogLinkOpenRequest,
   BlogRegistryView,
@@ -35,6 +37,7 @@ export interface BlogManagerProps {
   readonly onClose: () => void
   readonly onChooseLocal: () => void
   readonly onAddLocal: (request: BlogAddLocalRequest) => void
+  readonly onCreateLocal?: (request: BlogCreateLocalRequest) => Promise<boolean>
   readonly onClone: (request: BlogCloneRequest) => void
   readonly onInstall: (path: string) => void
   readonly onRename: (id: string, name: string) => void
@@ -48,9 +51,11 @@ export interface BlogManagerProps {
   readonly registryRecovery?: boolean
   readonly onRetryRecovery?: () => void
   readonly onRelocate?: (id: string, path: string) => void
+  readonly onOpenWordPress?: () => void
 }
 
 type ManagerView = BlogImportUiState["view"]
+const localFrameworkNames = { quartz: "Quartz", ...nativeBlogFrameworkNames }
 
 const importPhases = [
   ["cloning", "下载中"],
@@ -66,6 +71,7 @@ export function BlogManager({
   onClose,
   onChooseLocal,
   onAddLocal,
+  onCreateLocal,
   onClone,
   onInstall,
   onRename,
@@ -79,8 +85,10 @@ export function BlogManager({
   registryRecovery = false,
   onRetryRecovery,
   onRelocate,
+  onOpenWordPress,
 }: BlogManagerProps): React.JSX.Element | null {
   const [view, setView] = useState<ManagerView>(importState.view)
+  const [creatingLocal, setCreatingLocal] = useState(false)
   const [localName, setLocalName] = useState("")
   const [cloneRequest, setCloneRequest] = useState<BlogCloneRequest>({
     url: "",
@@ -106,6 +114,7 @@ export function BlogManager({
   useEffect(() => setLocalName(""), [importState.localSelection?.path])
   useEffect(() => {
     if (!open) {
+      setCreatingLocal(false)
       setRenaming(undefined)
       setRemoving(undefined)
       setLocalName("")
@@ -207,7 +216,18 @@ export function BlogManager({
             {importState.error}
           </p>
         ) : null}
-        {view === "list" ? (
+        {creatingLocal && onCreateLocal ? (
+          <CreateLocalBlogForm
+            busy={busy}
+            onBack={() => setCreatingLocal(false)}
+            onCreate={async (request) => {
+              if (await onCreateLocal(request)) {
+                setView("list")
+                setCreatingLocal(false)
+              }
+            }}
+          />
+        ) : view === "list" ? (
           <BlogList
             registry={registry}
             busy={busy}
@@ -273,7 +293,7 @@ export function BlogManager({
             ) : null}
             <div>
               <h3>添加本地博客</h3>
-              <p>选择一个现有的 Quartz Git 仓库。应用不会移动或复制其中的文件。</p>
+              <p>选择现有的 Quartz、Hugo、Hexo、Jekyll 或 Astro 博客文件夹。</p>
             </div>
             {!selection ? (
               <button
@@ -287,6 +307,12 @@ export function BlogManager({
             ) : (
               <div className="blog-candidate-card">
                 <code>{selection.path}</code>
+                {selection.inspection.valid && selection.inspection.framework ? (
+                  <p>
+                    已识别 {nativeBlogFrameworkNames[selection.inspection.framework]}。
+                    本地预览会使用该项目的构建工具，请选择你信任的项目。
+                  </p>
+                ) : null}
                 {!selection.inspection.valid ? (
                   <p role="alert" className="blog-manager-error">
                     {selection.inspection.message}
@@ -427,7 +453,15 @@ export function BlogManager({
         )}
       </div>
 
-      {registryRecovery && onRetryRecovery ? (
+      {!creatingLocal && (registryRecovery || recoveryBlogId) && onCreateLocal ? (
+        <footer className="blog-manager-footer">
+          <button type="button" className="primary-button" disabled={busy} onClick={() => setCreatingLocal(true)}>
+            <FolderPlus size={15} aria-hidden="true" /> 新建本地博客
+          </button>
+        </footer>
+      ) : null}
+
+      {!creatingLocal && registryRecovery && onRetryRecovery ? (
         <footer className="blog-manager-footer">
           <button
             type="button"
@@ -440,8 +474,13 @@ export function BlogManager({
         </footer>
       ) : null}
 
-      {view === "list" && !recoveryBlogId && !registryRecovery ? (
+      {!creatingLocal && view === "list" && !recoveryBlogId && !registryRecovery ? (
         <footer className="blog-manager-footer">
+          {onCreateLocal ? (
+            <button type="button" className="primary-button" disabled={busy} onClick={() => setCreatingLocal(true)}>
+              <FolderPlus size={15} aria-hidden="true" /> 新建本地博客
+            </button>
+          ) : null}
           <button
             type="button"
             className="secondary-button"
@@ -460,7 +499,77 @@ export function BlogManager({
           </button>
         </footer>
       ) : null}
+      {!creatingLocal && onOpenWordPress ? (
+        <footer className="blog-manager-footer">
+          <button className="secondary-button" type="button" disabled={busy} onClick={onOpenWordPress}>
+            连接 WordPress 站点
+          </button>
+        </footer>
+      ) : null}
     </ModalShell>
+  )
+}
+
+function CreateLocalBlogForm({
+  busy,
+  onBack,
+  onCreate,
+}: {
+  readonly busy: boolean
+  readonly onBack: () => void
+  readonly onCreate: (request: BlogCreateLocalRequest) => Promise<void>
+}): React.JSX.Element {
+  const [framework, setFramework] = useState<BlogCreateLocalRequest["framework"]>("quartz")
+  const [name, setName] = useState("")
+  const [slug, setSlug] = useState("")
+  const slugHelpId = useId()
+
+  return (
+    <section className="blog-import-view" aria-label="新建本地博客">
+      <ViewBack disabled={busy} onClick={onBack} />
+      <div>
+        <h3>新建本地博客</h3>
+        <p>在选定位置创建一个新文件夹，内含博客项目和一篇入门笔记。</p>
+      </div>
+      <form className="blog-clone-form" onSubmit={(event) => {
+        event.preventDefault()
+        if (!busy && name.trim()) void onCreate({ framework, name: name.trim(), slug })
+      }}>
+        <label>
+          博客类型
+          <select
+            value={framework}
+            disabled={busy}
+            onChange={(event) => setFramework(event.currentTarget.value as BlogCreateLocalRequest["framework"])}
+          >
+            {Object.entries(localFrameworkNames).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          显示名称
+          <input value={name} maxLength={80} disabled={busy} required onChange={(event) => setName(event.currentTarget.value)} />
+        </label>
+        <label>
+          英文文件夹名
+          <input
+            value={slug}
+            placeholder="my-blog"
+            maxLength={64}
+            pattern="[a-z0-9]+(?:\x2d[a-z0-9]+)*"
+            aria-describedby={slugHelpId}
+            disabled={busy}
+            required
+            onChange={(event) => setSlug(event.currentTarget.value)}
+          />
+        </label>
+        <p id={slugHelpId}>使用小写英文字母、数字和短横线。</p>
+        <button type="submit" className="primary-button" disabled={busy || !name.trim() || !slug}>
+          {busy ? "正在创建…" : "选择保存位置并创建"}
+        </button>
+      </form>
+    </section>
   )
 }
 

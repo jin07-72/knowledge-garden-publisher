@@ -4,8 +4,29 @@ import {
   type ComponentColorOverrides,
 } from "./appearanceComponents"
 import { compileAppearanceComponentCss } from "./appearanceComponentCss"
+import {
+  compileComponentTypography,
+  type ComponentTypographyOverrides,
+} from "./appearanceComponentTypography"
 
-export type BlogFramework = "quartz" | "hugo" | "hexo" | "unknown"
+export const NATIVE_BLOG_FRAMEWORKS = ["hugo", "hexo", "jekyll", "astro"] as const
+export type NativeBlogFramework = (typeof NATIVE_BLOG_FRAMEWORKS)[number]
+export type BlogFramework = "quartz" | NativeBlogFramework | "unknown"
+
+export const nativeBlogFrameworkNames: Readonly<Record<NativeBlogFramework, string>> = {
+  hugo: "Hugo",
+  hexo: "Hexo",
+  jekyll: "Jekyll",
+  astro: "Astro",
+}
+
+export function isNativeBlogFramework(framework: BlogFramework | undefined): framework is NativeBlogFramework {
+  return framework !== undefined && framework !== "quartz" && framework !== "unknown"
+}
+
+export function supportsNativeArticleManagement(framework: NativeBlogFramework | undefined): boolean {
+  return framework === "jekyll" || framework === "astro"
+}
 
 export type AppearanceBackground =
   | { readonly kind: "solid"; readonly color: string }
@@ -34,11 +55,13 @@ export interface AppearanceSettings {
   readonly background: AppearanceBackground
   readonly colors: GlobalAppearanceColors
   readonly componentColors: ComponentColorOverrides
+  readonly componentTypography?: ComponentTypographyOverrides
   readonly typography: {
     readonly header: string
     readonly body: string
     readonly code: string
     readonly baseSizePx: number
+    readonly titleSizePx?: number
     readonly lineHeight: number
   }
   readonly layout: {
@@ -561,6 +584,7 @@ export function compileAppearanceCss(
     ":where(.page > #quartz-body) .sidebar { color: var(--publisher-secondary); }",
     sidebarCss(normalized.layout.sidebars),
     compileAppearanceComponentCss(normalized),
+    compileComponentTypography(normalized.componentTypography),
     normalized.customCss.trim(),
     "",
   ]

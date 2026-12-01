@@ -1048,8 +1048,46 @@ test("appearance designer previews, applies, persists, and undoes without publis
     await dialog.getByLabel("卡片背景颜色值").fill("#303741E6")
     await dialog.getByLabel("卡片背景颜色值").press("Enter")
     await expect(dialog.getByText("实时预览已更新", { exact: true })).toBeVisible()
-    const appearanceDocument = page.getByTitle("博客外观实时预览").contentFrame()
+    const appearanceFrame = dialog.getByTitle("博客外观实时预览")
+    await expect(appearanceFrame.locator("..")).toHaveAttribute("data-preview-scale", /^0\./)
+    const frameBottomGap = () =>
+      appearanceFrame.evaluate((frame) => {
+        const viewport = frame.parentElement!
+        return Math.round(
+          viewport.getBoundingClientRect().top +
+            viewport.clientTop +
+            viewport.clientHeight -
+            frame.getBoundingClientRect().bottom,
+        )
+      })
+    await expect.poll(frameBottomGap).toBeLessThanOrEqual(1)
+    await appearanceFrame.evaluate((frame) => {
+      // A scroll request can propagate from the embedded document to its ancestors.
+      const viewport = frame.parentElement!
+      viewport.scrollTop = viewport.scrollHeight
+    })
+    expect(await frameBottomGap()).toBeLessThanOrEqual(1)
+    const appearanceDocument = appearanceFrame.contentFrame()
     const previewStyle = appearanceDocument.locator("style[data-publisher-appearance-preview]")
+    const bodyFont = dialog.getByLabel("正文字体")
+    const originalFont = await bodyFont.inputValue()
+    for (const font of ["Georgia", "Arial", "Verdana"]) {
+      await bodyFont.fill(font)
+      await expect
+        .poll(() => previewStyle.textContent())
+        .toContain(`--publisher-font-body: ${font};`)
+      await expect(bodyFont).toBeEditable()
+    }
+    await bodyFont.fill(originalFont)
+    const fontSize = dialog.getByLabel("基础字号")
+    const originalSize = await fontSize.inputValue()
+    for (const size of ["20", "22", "18"]) {
+      await fontSize.fill(size)
+      await expect
+        .poll(() => previewStyle.textContent())
+        .toContain(`--publisher-base-size: ${size}px;`)
+    }
+    await fontSize.fill(originalSize)
     await expect.poll(() => previewStyle.textContent()).toContain("--publisher-accent: #123456")
     await expect.poll(() => previewStyle.textContent()).toContain("--publisher-article-width: 76ch")
     await expect.poll(() => previewStyle.textContent()).toContain("linear-gradient(135deg")
@@ -1096,6 +1134,29 @@ test("appearance designer previews, applies, persists, and undoes without publis
 
     await page.getByRole("button", { name: "外观" }).click()
     await expect(page.getByTitle("博客外观实时预览")).toBeVisible()
+    const split = page.getByRole("separator", { name: "调整外观设置与预览宽度" })
+    const side = page.locator(".appearance-controls")
+    const viewport = page.locator(".appearance-preview > .scaled-preview-viewport")
+    const oldSettingsWidth = (await side.boundingBox())!.width
+    const oldPreviewWidth = (await viewport.boundingBox())!.width
+    const oldScale = Number(await viewport.getAttribute("data-preview-scale"))
+    const handle = (await split.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 + 96, handle.y + 50, { steps: 8 })
+    await page.mouse.up()
+    await expect
+      .poll(async () => (await side.boundingBox())!.width)
+      .toBeGreaterThan(oldSettingsWidth + 80)
+    await expect
+      .poll(async () => (await viewport.boundingBox())!.width)
+      .toBeLessThan(oldPreviewWidth - 80)
+    await expect
+      .poll(async () => Number(await viewport.getAttribute("data-preview-scale")))
+      .toBeLessThan(oldScale)
+    const resizedWidth = (await side.boundingBox())!.width
+    await split.press("ArrowLeft")
+    await expect.poll(async () => (await side.boundingBox())!.width).toBeLessThan(resizedWidth)
     const appearanceSource = await page.getByTitle("博客外观实时预览").getAttribute("src")
     if (!appearanceSource) throw new Error("The appearance preview iframe did not expose its URL.")
     expect(Number(new URL(appearanceSource).port)).toBe(firstPreviewPort)
@@ -1237,6 +1298,44 @@ test("appearance designer previews, applies, persists, and undoes without publis
     await expect(reopened.getByLabel("卡片背景颜色值")).toHaveValue("#202020")
     await editDraft(page)
     const appearance = page.getByRole("dialog", { name: "外观设置" })
+    await appearance.getByRole("button", { name: "文章目录" }).click()
+    const componentSplit = appearance.getByRole("separator", { name: "调整组件列表与设置宽度" })
+    const componentList = appearance.locator(".component-color-sidebar")
+    const componentSettings = appearance.locator(".component-color-main")
+    await expect(componentSplit).toBeVisible({ timeout: 5000 })
+    const listWidth = (await componentList.boundingBox())!.width
+    const settingsWidth = (await componentSettings.boundingBox())!.width
+    await componentSplit.scrollIntoViewIfNeeded()
+    const componentHandle = (await componentSplit.boundingBox())!
+    await page.mouse.move(componentHandle.x + componentHandle.width / 2, componentHandle.y + 25)
+    await page.mouse.down()
+    await page.mouse.move(
+      componentHandle.x + componentHandle.width / 2 + 28,
+      componentHandle.y + 25,
+      { steps: 5 },
+    )
+    await page.mouse.up()
+    await expect
+      .poll(async () => (await componentList.boundingBox())!.width)
+      .toBeGreaterThan(listWidth + 20)
+    await expect
+      .poll(async () => (await componentSettings.boundingBox())!.width)
+      .toBeLessThan(settingsWidth - 20)
+    await appearance.locator("summary").filter({ hasText: "字体与排版" }).click()
+    const directorySize = appearance.getByLabel("目录条目字号")
+    await expect(directorySize).toBeVisible()
+    expect((await directorySize.boundingBox())?.width ?? 0).toBeGreaterThan(60)
+    await appearance.getByLabel("目录标题字号").fill("19")
+    await appearance.getByLabel("目录条目字号").fill("14")
+    await appearance.getByLabel("目录条目行高").fill("1.4")
+    await appearance.getByLabel("目录每级缩进").fill("12")
+    const typographyPreview = appearance
+      .getByTitle("博客外观实时预览")
+      .contentFrame()
+      .locator("style[data-publisher-appearance-preview]")
+    await expect
+      .poll(() => typographyPreview.textContent())
+      .toContain("font-size: 14px; line-height: 1.4;")
     const transitionsBeforeApply = await realPreviewTransitions()
     const rebuildStateStart = transitionsBeforeApply.length
     const generationBeforeApply = transitionsBeforeApply.at(-1)?.generation
@@ -1250,6 +1349,12 @@ test("appearance designer previews, applies, persists, and undoes without publis
     await expect.poll(async () => exists(stylesheetPath)).toBe(true)
     expect(await readFile(stylesheetPath, "utf8")).toContain("--publisher-accent: #123456")
     expect(await readFile(stylesheetPath, "utf8")).toContain("--publisher-article-width: 76ch")
+    expect(await readFile(stylesheetPath, "utf8")).toContain(
+      ".toc > button.toc-header > h3 { font-size: 19px; }",
+    )
+    expect(JSON.parse(await readFile(manifestPath, "utf8")).settings.componentTypography).toEqual({
+      tableOfContents: { fontSizePx: 14, lineHeight: 1.4, headingSizePx: 19, indentPx: 12 },
+    })
     expect(await readFile(customPath, "utf8")).toContain("publisher-appearance:start")
     const appliedConfiguration = parse(await readFile(configPath, "utf8")) as {
       configuration: {

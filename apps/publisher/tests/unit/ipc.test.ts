@@ -2060,6 +2060,7 @@ describe("preload garden API", () => {
         "list",
         "chooseLocal",
         "addLocal",
+        "createLocal",
         "recoverLocal",
         "clone",
         "cancelImport",
@@ -2089,6 +2090,7 @@ describe("preload garden API", () => {
         "notes",
         "preview",
         "publish",
+        "wordpress",
         "workspace",
       ].sort(),
     )
@@ -2182,6 +2184,7 @@ describe("preload garden API", () => {
     await api.blogs.list()
     await api.blogs.chooseLocal()
     await api.blogs.addLocal({ path: String.raw`C:\\Blogs\\quartz`, name: "Quartz" })
+    await api.blogs.createLocal?.({ framework: "quartz", name: "Quartz", slug: "quartz" })
     await api.blogs.recoverLocal({ path: String.raw`C:\\Blogs\\quartz`, name: "Recovered" })
     await api.blogs.clone({
       url: "https://github.com/openai/quartz",

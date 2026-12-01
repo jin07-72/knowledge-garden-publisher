@@ -6,6 +6,8 @@ import {
   createSystemBoundedCommandRunner,
 } from "./publish"
 import { inspectWorkspaceDependencyState } from "./workspace"
+import { inspectBlogFramework } from "./blogFramework"
+import { isNativeBlogFramework } from "../../shared/appearance"
 import {
   parseGitHubRepositoryUrl,
   type BlogCandidateInspection,
@@ -122,7 +124,7 @@ function pathsEqual(left: string, right: string): boolean {
   return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 
-async function reserveCloneTarget(
+export async function reserveBlogTarget(
   path: string,
   afterParentCapturedBeforeMkdir?: () => Promise<void>,
 ): Promise<ReservedBlogTarget> {
@@ -210,7 +212,7 @@ async function captureTarget(
   }
 }
 
-async function assertTarget(target: ReservedBlogTarget): Promise<void> {
+export async function assertBlogTarget(target: ReservedBlogTarget): Promise<void> {
   const details = await lstat(target.canonicalPath, { bigint: true }).catch(() => undefined)
   const canonicalPath = await realpath(target.canonicalPath).catch(() => undefined)
   const parentDetails = await lstat(target.canonicalParent, { bigint: true }).catch(() => undefined)
@@ -363,6 +365,10 @@ export async function inspectBlogCandidate(
     return invalidCandidate("INVALID_DIRECTORY", "Select an existing blog directory.")
   }
 
+  const { framework } = await inspectBlogFramework(root)
+  if (isNativeBlogFramework(framework)) {
+    return { valid: true, canonicalPath: root, needsInstall: false, framework }
+  }
   const requiredPaths: readonly [string, "file" | "directory", string, string][] = [
     ["package.json", "file", "PACKAGE_JSON_MISSING", "package.json is required."],
     ["package-lock.json", "file", "PACKAGE_LOCK_MISSING", "package-lock.json is required."],
@@ -520,10 +526,14 @@ export function createBlogImportService(dependencies: BlogImportDependencies): B
           target.displayPath,
         )
       }
-      await assertTarget(target)
+      await assertBlogTarget(target)
     } catch (error) {
       if (error instanceof BlogImportError) throw error
       throw importError("TARGET_CHANGED", "The blog destination changed unexpectedly.", path)
+    }
+    if (preflight.framework) {
+      emit("validating")
+      return preflight
     }
     emit("installing")
     let result: { readonly exitCode: number }
@@ -544,7 +554,7 @@ export function createBlogImportService(dependencies: BlogImportDependencies): B
     assertNotCancelled(signal)
     if (result.exitCode !== 0)
       throw importError("INSTALL_FAILED", "npm could not install blog dependencies.", path)
-    await assertTarget(target)
+    await assertBlogTarget(target)
     emit("validating")
     let inspection: BlogCandidateInspection
     try {
@@ -568,7 +578,7 @@ export function createBlogImportService(dependencies: BlogImportDependencies): B
         target.displayPath,
       )
     }
-    await assertTarget(target)
+    await assertBlogTarget(target)
     return inspection
   }
 
@@ -577,7 +587,7 @@ export function createBlogImportService(dependencies: BlogImportDependencies): B
       runOperation(signal, async (operationSignal) => {
         const repository = parseGitHubRepository(request.url)
         const cloneSource = dependencies.cloneSource?.(repository) ?? repository.url
-        const target = await reserveCloneTarget(
+        const target = await reserveBlogTarget(
           request.destination,
           dependencies.afterParentCapturedBeforeMkdir,
         )
@@ -609,7 +619,7 @@ export function createBlogImportService(dependencies: BlogImportDependencies): B
             "Git could not clone the blog repository.",
             target.displayPath,
           )
-        await assertTarget(target)
+        await assertBlogTarget(target)
         const inspection = await installAt(target.canonicalPath, operationSignal, target)
         await dependencies.afterValidation?.(inspection.canonicalPath)
         emit("complete")

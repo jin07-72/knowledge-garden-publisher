@@ -352,6 +352,7 @@ const safeRequestedEnvironmentKeys = new Set(["npm_config_audit", "npm_config_fu
 function publishCommandEnvironment(
   executable: string,
   requested: Readonly<Record<string, string | undefined>> | undefined,
+  nativePreview = false,
 ): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = {}
   for (const key of commonInheritedEnvironmentKeys) {
@@ -361,6 +362,12 @@ function publishCommandEnvironment(
   const git = ["git", "git.exe"].includes(basename(executable).toLowerCase())
   for (const [key, value] of Object.entries(requested ?? {})) {
     if (safeRequestedEnvironmentKeys.has(key) && value !== undefined) environment[key] = value
+  }
+  if (nativePreview) {
+    for (const key of ["ASTRO_TELEMETRY_DISABLED", "PATH", "GEM_HOME", "GEM_PATH", "GEM_SPEC_CACHE", "BUNDLE_USER_HOME", "BUNDLE_PATH"]) {
+      const value = requested?.[key]
+      if (value !== undefined) environment[key] = value
+    }
   }
   if (git) {
     for (const key of [...gitCredentialEnvironmentKeys, ...gitProxyEnvironmentKeys]) {
@@ -379,6 +386,7 @@ export function createBoundedPublishCommandRunner(options: {
   readonly terminate: (child: PublishCommandProcess) => Promise<boolean>
   readonly commandDeadlineMs?: number
   readonly terminationDeadlineMs?: number
+  readonly nativePreview?: boolean
 }): BoundedCommandRunner {
   return {
     [boundedCommandRunnerCapability]: true,
@@ -391,7 +399,7 @@ export function createBoundedPublishCommandRunner(options: {
         try {
           child = options.spawner(request.executable, request.args, {
             cwd: request.cwd,
-            env: publishCommandEnvironment(request.executable, request.env),
+            env: publishCommandEnvironment(request.executable, request.env, options.nativePreview),
             shell: false,
             windowsHide: true,
             detached: true,
@@ -512,6 +520,7 @@ export function createSystemBoundedCommandRunner(
   options: {
     readonly commandDeadlineMs?: number
     readonly terminationDeadlineMs?: number
+    readonly nativePreview?: boolean
   } = {},
 ): BoundedCommandRunner {
   const terminate = createProductionProcessTreeTerminator()
@@ -521,6 +530,7 @@ export function createSystemBoundedCommandRunner(
     terminate: async (child) => (await terminate(child)) === "terminated",
     commandDeadlineMs: options.commandDeadlineMs,
     terminationDeadlineMs: options.terminationDeadlineMs,
+    nativePreview: options.nativePreview,
   })
 }
 

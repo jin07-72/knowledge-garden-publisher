@@ -82,6 +82,45 @@ afterEach(() => {
 })
 
 describe("AppearanceDesigner", () => {
+  it("keeps the preview pane mounted while applying and does not replay component focus", async () => {
+    let finishApply!: (result: IpcResult<{ snapshot: AppearanceSnapshot }>) => void
+    const api = appearanceApi({
+      apply: vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishApply = resolve
+          }),
+      ),
+    })
+    const renderAt = (previewUrl?: string) => (
+      <AppearanceDesigner api={api} previewUrl={previewUrl} onClose={vi.fn()} />
+    )
+    const { rerender } = render(renderAt(PREVIEW_URL))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "标签" }))
+    await waitFor(() =>
+      expect(api.preview).toHaveBeenLastCalledWith(
+        expect.objectContaining({ target: { componentId: "tag", state: "normal", focusSeq: 1 } }),
+      ),
+    )
+    fireEvent.change(screen.getByLabelText("强调色"), { target: { value: "#112233" } })
+    const frame = screen.getByTitle("博客外观实时预览")
+    await user.click(screen.getByRole("button", { name: "一键应用" }))
+    rerender(renderAt())
+    expect(screen.getByTitle("博客外观实时预览")).toBe(frame)
+    rerender(renderAt("http://127.0.0.1:9090/notes/current"))
+    expect(frame.getAttribute("src")).toContain("8080")
+    await act(() => finishApply(success({ snapshot: supportedSnapshot({ baselineHash: HASH_B }) })))
+    await waitFor(() =>
+      expect(api.preview).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining("9090"),
+          target: { componentId: "tag", state: "normal" },
+        }),
+      ),
+    )
+  })
+
   it("loads a snapshot, renders a sandboxed active loopback preview, and rejects public preview URLs", async () => {
     const pending = new Promise<IpcResult<AppearanceSnapshot>>(() => undefined)
     const loadingApi = appearanceApi({ read: vi.fn().mockReturnValue(pending) })
@@ -487,7 +526,7 @@ describe("AppearanceDesigner", () => {
 
     const css = readFileSync("src/renderer/src/app.css", "utf8")
     expect(css).toMatch(
-      /\.appearance-body\s*{[^}]*grid-template-columns:\s*minmax\(300px, 34%\) 1fr/s,
+      /\.appearance-body\s*{[^}]*grid-template-columns:\s*var\(--split-leading-width,[^;]+10px minmax\(0, 1fr\)/s,
     )
     expect(css).toMatch(/\.appearance-(?:controls|preview)[^{]*{[^}]*overflow:\s*auto/s)
     expect(css).toMatch(/\.appearance-actions\s*{[^}]*position:\s*sticky/s)

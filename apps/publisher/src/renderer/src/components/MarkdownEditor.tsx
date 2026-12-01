@@ -149,6 +149,7 @@ export const MarkdownEditor = forwardRef<
     readonly read: () => Promise<IpcResult<NoteDocument>>
     readonly recovery: RecoveryPort
     readonly images: GardenApi["images"]
+    readonly hideImages?: boolean
     readonly readOnly?: boolean
     readonly onSaved?: (receipt: NoteWriteReceipt) => void
     readonly onSaveStateChange?: (label: string) => void
@@ -168,6 +169,7 @@ export const MarkdownEditor = forwardRef<
     read,
     recovery,
     images,
+    hideImages,
     readOnly = false,
     onSaved,
     onSaveStateChange,
@@ -521,14 +523,14 @@ export const MarkdownEditor = forwardRef<
         <button type="button" disabled={readOnly} onClick={revealPreview} aria-label="定位预览">
           定位预览
         </button>
-        <button
+        {!hideImages ? <button
           type="button"
           disabled={!editorWritable}
           onClick={() => setImageLibraryPath(document.path)}
           aria-label="图片库"
         >
           图片库
-        </button>
+        </button> : null}
         {(previewSelectionMessage ?? previewNavigationMessage) ? (
           <span
             className="preview-navigation-status"

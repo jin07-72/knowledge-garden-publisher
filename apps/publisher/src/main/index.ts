@@ -12,10 +12,14 @@ import {
   webFrameMain,
 } from "electron"
 import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { lstat, readFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import { randomUUID } from "node:crypto"
 import { DEFAULT_GARDEN_PATH, IPC_CHANNELS } from "../shared/contracts"
+import { isNativeBlogFramework } from "../shared/appearance"
+import { WORDPRESS_REQUEST } from "../shared/wordpress"
+import { createWordPressService } from "./services/wordpress"
+import { createLocalBlogProject } from "./services/localBlogCreation"
 import { systemCommandRunner } from "./lib/commandRunner"
 import { windowBoundsForWorkArea } from "./lib/windowBounds"
 import { registerBlogManagementIpc, registerLifecycleIpc, registerPublisherIpc } from "./ipc"
@@ -45,6 +49,8 @@ import {
   type RendererTrustPolicy,
 } from "./rendererTrust"
 import { createProductionPreviewManager } from "./services/previewRuntime"
+import { inspectBlogFramework } from "./services/blogFramework"
+import { createNativePreviewManager } from "./services/nativePreview"
 import { createElectronTrashAdapter } from "./services/trash"
 import {
   createSystemBoundedCommandRunner,
@@ -389,12 +395,17 @@ app.whenReady().then(async () => {
   })
   const importRunner = createSystemBoundedCommandRunner()
   const addresses = createBlogAddressResolver({
-    runGit: (workspace) =>
-      importRunner.run({
+    runGit: async (workspace) => {
+      const metadata = await lstat(join(workspace, ".git")).catch(() => undefined)
+      if (!metadata || metadata.isSymbolicLink() || (!metadata.isDirectory() && !metadata.isFile())) {
+        return { exitCode: 1, stdout: "", stderr: "" }
+      }
+      return importRunner.run({
         executable: "git",
         args: ["remote", "get-url", "origin"],
         cwd: workspace,
-      }),
+      })
+    },
     readText: (file) => readFile(file, "utf8"),
   })
   const scheduleRelaunch = createRelaunchScheduler({
@@ -451,6 +462,12 @@ app.whenReady().then(async () => {
     importer: () => importer,
     inspect: (path) => inspectBlogCandidate(path, { runner: importRunner }),
     inspectAvailability: inspectBlogAvailability,
+    createLocalProject: (request, parent) => createLocalBlogProject(request, {
+      parent,
+      quartzTemplate: app.isPackaged
+        ? join(process.resourcesPath, "templates", "quartz")
+        : resolve(app.getAppPath(), "../.."),
+    }),
     chooseDirectory: async () => {
       const e2eSelection = resolveE2eCloneSource({
         isPackaged: app.isPackaged,
@@ -500,6 +517,18 @@ app.whenReady().then(async () => {
       ? []
       : [window.webContents]
   }
+  const wordpress = createWordPressService()
+  ipcMain.handle(WORDPRESS_REQUEST, async (event, request: unknown) => {
+    if (!isTrustedSender(event)) {
+      return { ok: false, error: { code: "INVALID_INPUT", message: "请求来源无效。" } }
+    }
+    try {
+      return { ok: true, value: await wordpress(request as Parameters<typeof wordpress>[0]) }
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 400) : "WordPress 操作失败。"
+      return { ok: false, error: { code: "SERVICE_UNAVAILABLE", message } }
+    }
+  })
   unregisterBlogIpc = registerBlogManagementIpc({
     ipcMain,
     services: blogManagement.services,
@@ -529,10 +558,16 @@ app.whenReady().then(async () => {
   try {
     // Keep the default E2E stub unless this one workflow explicitly proves the production manager.
     const e2eRealPreview = e2e && process.env.GARDEN_PUBLISHER_E2E_REAL_PREVIEW === "1"
-    previewManager =
-      e2e && !e2eRealPreview
+    const { framework } = await inspectBlogFramework(workspace)
+    const nativeFramework = isNativeBlogFramework(framework) ? framework : undefined
+    const nativePreview = nativeFramework && createNativePreviewManager({
+      framework: nativeFramework,
+      nodeExecutable: runtimePath,
+    })
+    previewManager = nativePreview ||
+      (e2e && !e2eRealPreview
         ? createE2ePreviewService()
-        : createProductionPreviewManager(runtimePath)
+        : createProductionPreviewManager(runtimePath))
     if (e2eRealPreview) {
       const transitions: {
         state: string
@@ -606,8 +641,13 @@ app.whenReady().then(async () => {
       clearHttpCache: () => session.defaultSession.clearCache(),
       ...(bundledRuntime ? { runtime: bundledRuntime } : {}),
       online: () => (e2e ? true : net.isOnline()),
-      branchRepair: createPublishBranchRepair({ workspace }),
-      publisherFactory,
+      ...(nativeFramework
+        ? {
+            nativeFramework,
+            refreshNativePreview: () => nativePreview && nativePreview.refresh(),
+            nativeTrashDirectory: join(app.getPath("userData"), "native-blog-trash"),
+          }
+        : { branchRepair: createPublishBranchRepair({ workspace }), publisherFactory }),
       ...(e2e && process.env.GARDEN_PUBLISHER_E2E_DEPLOYMENT === "success"
         ? { publishCompletionMessage: "部署成功" }
         : {}),
@@ -624,6 +664,7 @@ app.whenReady().then(async () => {
       isTrustedSender,
       eventTargets,
       includeBlogManagement: false,
+      nativeFramework,
     })
   } catch {
     await publisherServices?.dispose().catch(() => undefined)

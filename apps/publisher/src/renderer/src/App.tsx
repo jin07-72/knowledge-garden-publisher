@@ -14,6 +14,7 @@ import type {
   AppError,
   BlogAddLocalRequest,
   BlogCloneRequest,
+  BlogCreateLocalRequest,
   BlogLinkOpenRequest,
   BlogRegistryView,
   BlogRegistryStatus,
@@ -49,6 +50,9 @@ import { BlogSwitcher } from "./components/BlogSwitcher"
 import { BlogManager, type BlogImportUiState } from "./components/BlogManager"
 import { DomainManager } from "./components/DomainManager"
 import { AppearanceDesigner } from "./components/AppearanceDesigner"
+import { WordPressAccess, WordPressManager } from "./components/WordPressManager"
+import { nativeBlogFrameworkNames, supportsNativeArticleManagement, type NativeBlogFramework } from "../../shared/appearance"
+import { PaneSeparator } from "./components/PaneSeparator"
 import { publishedDeploymentStatus } from "./publishDeploymentStatus"
 import type { PreviewNavigationRequest, PreviewNavigationResult } from "./previewNavigation"
 import "./app.css"
@@ -146,65 +150,16 @@ function statusMessageForReview(review: ChangeReview | undefined): string {
   return publishable === 0 ? "当前没有默认可发布变化（含高级配置修改）" : "可查看并选择要发布的变化"
 }
 
-function PaneSeparator({
-  label,
-  value,
-  minimum,
-  maximum,
-  onResize,
-}: {
-  readonly label: string
-  readonly value: number
-  readonly minimum: number
-  readonly maximum: number
-  readonly onResize: (value: number) => void
-}): React.JSX.Element {
-  const drag = useRef<{ x: number; value: number } | undefined>(undefined)
-  const clamp = (next: number): number => Math.min(maximum, Math.max(minimum, next))
-  return (
-    <div
-      className="pane-separator"
-      role="separator"
-      aria-label={label}
-      aria-orientation="vertical"
-      aria-valuemin={minimum}
-      aria-valuemax={maximum}
-      aria-valuenow={value}
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
-        event.preventDefault()
-        onResize(clamp(value + (event.key === "ArrowRight" ? 12 : -12)))
-      }}
-      onPointerDown={(event) => {
-        drag.current = { x: event.clientX, value }
-        event.currentTarget.setPointerCapture?.(event.pointerId)
-      }}
-      onPointerMove={(event) => {
-        if (drag.current) onResize(clamp(drag.current.value + event.clientX - drag.current.x))
-      }}
-      onPointerUp={(event) => {
-        drag.current = undefined
-        event.currentTarget.releasePointerCapture?.(event.pointerId)
-      }}
-      onPointerCancel={() => {
-        drag.current = undefined
-      }}
-      onLostPointerCapture={() => {
-        drag.current = undefined
-      }}
-    />
-  )
-}
-
 export function PublisherApp({
   api,
   initialRegistry,
   diagnosticsReady = false,
+  nativeFramework,
 }: {
   readonly api: GardenApi
   readonly initialRegistry: BlogRegistryView
   readonly diagnosticsReady?: boolean
+  readonly nativeFramework?: NativeBlogFramework
 }): React.JSX.Element {
   const [registry, setRegistry] = useState<BlogRegistryView>(initialRegistry)
   const [managerOpen, setManagerOpen] = useState(false)
@@ -920,7 +875,7 @@ export function PublisherApp({
           return
         }
         applyPreview(result.value)
-        if (result.value.state === "stopped") {
+        if (result.value.state === "stopped" && !nativeFramework) {
           const started = await startPreview()
           if (currentPreviewRequest !== previewRequest.current) return
           applyPreview(
@@ -965,6 +920,7 @@ export function PublisherApp({
     loadChanges,
     loadDomains,
     loadNotes,
+    nativeFramework,
     refreshPublishStatus,
     startPreview,
   ])
@@ -1192,7 +1148,9 @@ export function PublisherApp({
       setDocumentError(undefined)
     }
     const deletionMessages = [
-      result.value.pendingPublicDeletion
+      result.value.recoveryPath
+        ? `文章已移到本地恢复目录 ${result.value.recoveryPath}`
+        : result.value.pendingPublicDeletion
         ? "笔记已移入回收站；已发布的在线副本仍会保留，直到再次发布下架变化。"
         : "笔记已移入 Windows 回收站。",
       ...(result.value.attachmentCleanup.status === "failed" ||
@@ -1386,13 +1344,13 @@ export function PublisherApp({
             setImportState((current) => ({ ...current, view: "list", error: undefined }))
           }}
         />
-        <button
+        {!nativeFramework ? <button
           type="button"
           className="secondary-button domain-manager-trigger"
           onClick={() => setDomainManagerOpen(true)}
         >
           管理领域
-        </button>
+        </button> : null}
         <button
           type="button"
           className="secondary-button appearance-trigger"
@@ -1411,6 +1369,7 @@ export function PublisherApp({
           <span className={`status-dot preview-${preview.state}`} />
           {previewLabel[preview.state]}
         </div>
+        <WordPressAccess client={api.wordpress} />
       </header>
 
       {visibilityError ? (
@@ -1460,6 +1419,7 @@ export function PublisherApp({
           selectedPath={selectedPath}
           onSelect={(path) => void selectNote(path)}
           onCreate={createNote}
+          nativeFramework={nativeFramework}
           onRetry={() => void loadNotes()}
           focusTarget={postDeleteFocus}
           separator={
@@ -1503,13 +1463,13 @@ export function PublisherApp({
                 </span>
               ) : null}
             </div>
-            {selectedNote ? (
+            {selectedNote && (!nativeFramework || supportsNativeArticleManagement(nativeFramework)) ? (
               <div className="editor-actions">
-                <VisibilityMenu
+                {!nativeFramework ? <VisibilityMenu
                   value={selectedNote.visibility}
                   disabled={visibilityBusy}
                   onChange={(value) => requestVisibility(selectedNote, value)}
-                />
+                /> : null}
                 <button
                   type="button"
                   className="icon-button danger-icon-button"
@@ -1547,6 +1507,7 @@ export function PublisherApp({
                     discard: api.notes.recovery.discard,
                   }}
                   images={editorImages}
+                  hideImages={Boolean(nativeFramework)}
                   readOnly={switchPreparing}
                   onSaved={(receipt) => {
                     setDocument((current) =>
@@ -1581,7 +1542,7 @@ export function PublisherApp({
               <div className="empty-state">
                 <BookOpen size={28} />
                 <strong>选择一篇笔记开始写作</strong>
-                <span>左侧会同时列出公开和私密内容。</span>
+                <span>{nativeFramework ? "左侧列出文章和草稿。" : "左侧会同时列出公开和私密内容。"}</span>
               </div>
             )}
           </div>
@@ -1591,6 +1552,8 @@ export function PublisherApp({
           note={selectedNote}
           markdown={previewMarkdown}
           preview={preview}
+          nativeFramework={nativeFramework}
+          onStartPreview={() => void startPreview()}
           publicWebsiteUrl={publicWebsiteUrl}
           onLoadHistory={loadHistory}
           onCancelHistory={cancelHistory}
@@ -1619,7 +1582,9 @@ export function PublisherApp({
             )}
             <span>{previewLabel[preview.state]}</span>
           </div>
-          <div
+          {nativeFramework ? <div className="status-item">
+            <span>{nativeBlogFrameworkNames[nativeFramework]} · 使用原有流程发布</span>
+          </div> : <div
             className="status-item publish-summary"
             title={publishProgress?.message ?? publishMessage}
           >
@@ -1663,7 +1628,7 @@ export function PublisherApp({
                 查看 Actions
               </button>
             ) : null}
-          </div>
+          </div>}
         </div>
         {statusDetailOpen && (publishProgress?.message ?? publishMessage) ? (
           <div
@@ -1690,7 +1655,7 @@ export function PublisherApp({
             </div>
           </div>
         ) : null}
-        <button
+        {!nativeFramework ? <button
           className="publish-button"
           type="button"
           aria-describedby={
@@ -1705,10 +1670,10 @@ export function PublisherApp({
           }}
         >
           检查并发布
-        </button>
-        <span id="publish-review-unavailable" className="sr-only">
+        </button> : null}
+        {!nativeFramework ? <span id="publish-review-unavailable" className="sr-only">
           {changeReviewState === "error" ? publishMessage : "发布检查可用。"}
-        </span>
+        </span> : null}
       </footer>
 
       {changeReviewOpen ? (
@@ -1861,6 +1826,7 @@ export function PublisherApp({
       {pendingDelete ? (
         <DeleteNoteDialog
           note={pendingDelete}
+          native={Boolean(nativeFramework)}
           onClose={() => setPendingDelete(undefined)}
           onDelete={() => deleteNote(pendingDelete)}
           onDeleted={() => {
@@ -1908,6 +1874,17 @@ export function PublisherApp({
         onClose={() => setManagerOpen(false)}
         onChooseLocal={chooseLocalBlog}
         onAddLocal={addLocalBlog}
+        onCreateLocal={api.blogs.createLocal ? async (request) => {
+          let created = false
+          await runBlogOperation(async () => {
+            const receipt = await createRegisteredBlog(api, request)
+            if (!receipt || !appMounted.current) return
+            ++registryRequest.current
+            setRegistry(receipt.registry)
+            created = true
+          })
+          return created
+        } : undefined}
         onClone={cloneBlog}
         onInstall={installBlog}
         onRename={(id, name) => updateRegistry(() => api.blogs.rename({ id, name }))}
@@ -2051,6 +2028,7 @@ function PublisherStartup({
           api={api}
           initialRegistry={registry}
           diagnosticsReady={inspection?.ok === true}
+          nativeFramework={safety.capabilities.framework}
         />
       </>
     )
@@ -2079,6 +2057,37 @@ function PublisherStartup({
   )
 }
 
+async function createRegisteredBlog(api: GardenApi, request: BlogCreateLocalRequest) {
+  const result = await api.blogs.createLocal?.(request)
+  if (!result) throw new Error("本地新建博客暂不可用。")
+  if (!result.ok) {
+    if (result.error.code === "BLOG_DESTINATION_EXISTS") {
+      throw new Error("保存位置已有同名文件夹。请换一个文件夹名或保存位置。")
+    }
+    if (result.error.code === "BLOG_DESTINATION_INVALID") {
+      throw new Error("无法使用选中的保存位置。请选择可写入的文件夹。")
+    }
+    if (result.error.code === "INVALID_INPUT") {
+      throw new Error("请检查显示名称和英文文件夹名。文件夹名不能使用 Windows 保留名称。")
+    }
+    throw new Error(result.error.message)
+  }
+  return result.value
+}
+
+async function createAndOpenLocalBlog(
+  api: GardenApi,
+  request: BlogCreateLocalRequest,
+  onRegistered: (registry: BlogRegistryView) => void,
+): Promise<boolean> {
+  const receipt = await createRegisteredBlog(api, request)
+  if (!receipt) return false
+  onRegistered(receipt.registry)
+  const switched = await api.blogs.switch({ id: receipt.id, editorSaved: true })
+  if (!switched.ok) throw new Error(switched.error.message)
+  return true
+}
+
 function BlogRecovery({
   api,
   initialRegistry,
@@ -2087,6 +2096,7 @@ function BlogRecovery({
   readonly initialRegistry: BlogRegistryView
 }): React.JSX.Element {
   const [registry, setRegistry] = useState(initialRegistry)
+  const [wordpressOpen, setWordPressOpen] = useState(false)
   const [importState, setImportState] = useState<BlogImportUiState>({
     view: "list",
     busy: false,
@@ -2108,11 +2118,11 @@ function BlogRecovery({
     [api],
   )
 
-  const run = (operation: () => Promise<void>): void => {
+  const run = async (operation: () => Promise<void>): Promise<void> => {
     if (busy.current) return
     busy.current = true
     setImportState((current) => ({ ...current, busy: true, error: undefined }))
-    void operation()
+    await operation()
       .catch((failure: unknown) => {
         if (mounted.current) {
           setImportState((current) => ({
@@ -2150,6 +2160,9 @@ function BlogRecovery({
       if (!result.ok) throw new Error(result.error.message)
     })
   }
+  if (wordpressOpen && api.wordpress) {
+    return <WordPressManager client={api.wordpress} onClose={() => setWordPressOpen(false)} />
+  }
   return (
     <main className="first-run-shell">
       <BlogManager
@@ -2157,6 +2170,7 @@ function BlogRecovery({
         registry={registry}
         importState={importState}
         recoveryBlogId={activeId}
+        onOpenWordPress={api.wordpress ? () => setWordPressOpen(true) : undefined}
         onOpenLink={(id, kind) =>
           run(async () => {
             const result = await api.blogs.openLink({ id, kind })
@@ -2173,6 +2187,15 @@ function BlogRecovery({
         onClose={() => undefined}
         onChooseLocal={chooseLocal}
         onAddLocal={() => undefined}
+        onCreateLocal={api.blogs.createLocal ? async (request) => {
+          let opened = false
+          await run(async () => {
+            opened = await createAndOpenLocalBlog(api, request, (updated) => {
+              if (mounted.current) setRegistry(updated)
+            })
+          })
+          return opened
+        } : undefined}
         onClone={() => undefined}
         onInstall={(path) =>
           run(async () => {
@@ -2231,6 +2254,7 @@ function CorruptRegistryRecovery({
   readonly error: string
   readonly onRetry: () => void
 }): React.JSX.Element {
+  const [wordpressOpen, setWordPressOpen] = useState(false)
   const [importState, setImportState] = useState<BlogImportUiState>({
     view: "local",
     busy: false,
@@ -2252,11 +2276,11 @@ function CorruptRegistryRecovery({
     [api],
   )
 
-  const run = (operation: () => Promise<void>): void => {
+  const run = async (operation: () => Promise<void>): Promise<void> => {
     if (busy.current) return
     busy.current = true
     setImportState((current) => ({ ...current, busy: true, error: undefined }))
-    void operation()
+    await operation()
       .catch((failure: unknown) => {
         if (mounted.current) {
           setImportState((current) => ({
@@ -2281,23 +2305,36 @@ function CorruptRegistryRecovery({
     })
   }
 
-  const emptyRegistry: BlogRegistryView = {
+  const [registry, setRegistry] = useState<BlogRegistryView>({
     version: 1,
     activeBlogId: "00000000-0000-4000-8000-000000000000",
     blogs: [],
+  })
+  if (wordpressOpen && api.wordpress) {
+    return <WordPressManager client={api.wordpress} onClose={() => setWordPressOpen(false)} />
   }
   return (
     <main className="first-run-shell">
       <BlogManager
         open
-        registry={emptyRegistry}
+        registry={registry}
         importState={importState}
         registryRecovery
+        onOpenWordPress={api.wordpress ? () => setWordPressOpen(true) : undefined}
         onOpenLink={() => undefined}
         onUpdateWebsite={() => undefined}
         onRetryRecovery={onRetry}
         onClose={() => undefined}
         onChooseLocal={chooseLocal}
+        onCreateLocal={api.blogs.createLocal ? async (request) => {
+          let opened = false
+          await run(async () => {
+            opened = await createAndOpenLocalBlog(api, request, (updated) => {
+              if (mounted.current) setRegistry(updated)
+            })
+          })
+          return opened
+        } : undefined}
         onAddLocal={(request) =>
           run(async () => {
             const recovered = await api.blogs.recoverLocal(request)

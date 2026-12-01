@@ -163,6 +163,7 @@ function knownSettingsCandidate(
     background: settings.background,
     colors: settings.colors,
     componentColors: settings.componentColors,
+    componentTypography: settings.componentTypography,
     typography: settings.typography,
     layout: settings.layout,
     customCss: settings.customCss,
@@ -714,7 +715,11 @@ function manifestBytes(
   const value = {
     ...previous?.rawManifest,
     schemaVersion: 2,
-    settings: { ...previous?.rawSettings, ...settings },
+    settings: {
+      ...previous?.rawSettings,
+      ...settings,
+      componentTypography: settings.componentTypography,
+    },
     assets,
   }
   let serialized: string

@@ -1,5 +1,6 @@
-import type { AppearanceSettings, BlogFramework } from "./appearance"
+import type { AppearanceSettings, BlogFramework, NativeBlogFramework } from "./appearance"
 import type { AppearanceComponentId, AppearanceState } from "./appearanceComponents"
+import type { WordPressClient } from "./wordpress"
 
 export type { AppearanceBackground, AppearanceSettings, BlogFramework } from "./appearance"
 export type { AppearanceComponentId, AppearanceState } from "./appearanceComponents"
@@ -204,6 +205,7 @@ export interface WorkspaceRepairReceipt {
 }
 
 export interface WorkspaceCapabilities {
+  readonly framework?: NativeBlogFramework
   readonly files: boolean
   readonly preview: boolean
   readonly git: boolean
@@ -379,7 +381,12 @@ export interface BlogRegistryStatus extends BlogRegistryView {
 }
 
 export type BlogCandidateInspection =
-  | { readonly valid: true; readonly canonicalPath: string; readonly needsInstall: boolean }
+  | {
+      readonly valid: true
+      readonly canonicalPath: string
+      readonly needsInstall: boolean
+      readonly framework?: NativeBlogFramework
+    }
   | { readonly valid: false; readonly code: string; readonly message: string }
 
 export interface BlogCandidateSelection {
@@ -397,6 +404,18 @@ export interface BlogPathRequest {
 
 export interface BlogAddLocalRequest extends BlogPathRequest {
   readonly name: string
+}
+
+export interface BlogCreateLocalRequest {
+  readonly framework: Exclude<BlogFramework, "unknown">
+  readonly name: string
+  readonly slug: string
+}
+
+export interface BlogCreateLocalReceipt {
+  readonly registry: BlogRegistryView
+  readonly id: string
+  readonly path: string
 }
 
 export interface BlogCloneRequest {
@@ -572,6 +591,7 @@ export const IPC_CHANNELS = {
     blogsList: "garden:blogs:list",
     blogsChooseLocal: "garden:blogs:choose-local",
     blogsAddLocal: "garden:blogs:add-local",
+    blogsCreateLocal: "garden:blogs:create-local",
     blogsRecoverLocal: "garden:blogs:recover-local",
     blogsClone: "garden:blogs:clone",
     blogsCancelImport: "garden:blogs:cancel-import",
@@ -722,6 +742,7 @@ export interface NoteWriteReceipt {
   readonly updatedAt: string
   readonly mtimeMs: number
   readonly contentHash: string
+  readonly editorContentHash?: string
   readonly warnings?: readonly {
     readonly code: string
     readonly message: string
@@ -739,6 +760,7 @@ export interface NoteTransactionReceipt {
 
 export interface NoteTrashReceipt {
   readonly path: string
+  readonly recoveryPath?: string
   readonly pendingPublicDeletion?: string
   readonly historyWarning: boolean
   readonly attachmentCleanup:
@@ -795,10 +817,12 @@ export interface GitCommit {
 export type Unsubscribe = () => void
 
 export interface GardenApi {
+  readonly wordpress?: WordPressClient
   readonly blogs: {
     list(): Promise<IpcResult<BlogRegistryStatus>>
     chooseLocal(): Promise<IpcResult<BlogCandidateSelection | undefined>>
     addLocal(request: BlogAddLocalRequest): Promise<IpcResult<BlogRegistryView>>
+    createLocal?(request: BlogCreateLocalRequest): Promise<IpcResult<BlogCreateLocalReceipt | undefined>>
     recoverLocal(request: BlogAddLocalRequest): Promise<IpcResult<BlogRegistryView>>
     clone(request: BlogCloneRequest): Promise<IpcResult<BlogImportReceipt>>
     cancelImport(): Promise<IpcResult<void>>

@@ -363,7 +363,7 @@ function installPreviewStyle(payload: {
     }
   }
 
-  document.dispatchEvent(new Event("themechange"))
+  document.dispatchEvent(new Event("publisher-appearance-change"))
   return true
 }
 
@@ -419,7 +419,7 @@ function clearPreviewStyle(payload: {
         delete node.dataset.publisherAppearanceSearchOpen
       })
   }
-  document.dispatchEvent(new Event("themechange"))
+  document.dispatchEvent(new Event("publisher-appearance-change"))
   return true
 }
 

@@ -10,6 +10,8 @@ import {
 } from "../../shared/contracts"
 import { type CommandResult, type CommandRunner } from "../lib/commandRunner"
 import { createSystemBoundedCommandRunner, type BoundedCommandRunner } from "./publish"
+import { inspectBlogFramework } from "./blogFramework"
+import { isNativeBlogFramework } from "../../shared/appearance"
 
 const startupCommandRunner = createSystemBoundedCommandRunner({ commandDeadlineMs: 15_000 })
 const dependencyCommandDeadlineMs = 45_000
@@ -577,6 +579,15 @@ async function inspectDependencies(
   }
 }
 
+async function inspectNativeWorkspace(root: string): Promise<WorkspaceInspection | undefined> {
+  const { framework } = await inspectBlogFramework(root)
+  if (!isNativeBlogFramework(framework)) return undefined
+  return {
+    ok: true, root, issues: [],
+    capabilities: { framework, files: true, preview: true, git: false, publish: false },
+  }
+}
+
 export async function inspectWorkspace(
   rootPath: string,
   options: InspectWorkspaceOptions,
@@ -587,6 +598,8 @@ export async function inspectWorkspace(
   let editingIssues: readonly WorkspaceIssue[] = []
   let toolingIssues: readonly WorkspaceIssue[] = []
   if (workspaceRoot.issues.length === 0) {
+    const native = await inspectNativeWorkspace(root)
+    if (native) return native
     ;[editingIssues, toolingIssues] = await Promise.all([
       inspectRequiredPaths(root, editingRequiredPaths),
       inspectRequiredPaths(root, toolingRequiredPaths),
@@ -644,7 +657,11 @@ export async function inspectWorkspaceSafety(rootPath: string): Promise<Workspac
   const workspaceRoot = await canonicalWorkspaceRoot(rootPath)
   const root = workspaceRoot.root
   const issues = [...workspaceRoot.issues]
-  if (issues.length === 0) issues.push(...(await inspectRequiredPaths(root, editingRequiredPaths)))
+  if (issues.length === 0) {
+    const native = await inspectNativeWorkspace(root)
+    if (native) return native
+    issues.push(...(await inspectRequiredPaths(root, editingRequiredPaths)))
+  }
   const files = issues.length === 0
   const capabilities: WorkspaceCapabilities = {
     files,

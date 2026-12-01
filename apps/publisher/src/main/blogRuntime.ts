@@ -4,6 +4,8 @@ import { parseGitHubRepositoryUrl } from "../shared/contracts"
 import type {
   BlogCloneRequest,
   BlogAddLocalRequest,
+  BlogCreateLocalReceipt,
+  BlogCreateLocalRequest,
   BlogCandidateInspection,
   BlogIdRequest,
   BlogImportProgress,
@@ -237,6 +239,7 @@ export interface BlogManagementServices {
     { readonly path: string; readonly inspection: BlogCandidateInspection } | undefined
   >
   addLocal(request: BlogAddLocalRequest): Promise<BlogRegistryView>
+  createLocal?(request: BlogCreateLocalRequest): Promise<BlogCreateLocalReceipt | undefined>
   recoverLocal(request: BlogAddLocalRequest): Promise<BlogRegistryView>
   clone(request: BlogCloneRequest): Promise<BlogImportReceipt>
   cancelImport(): Promise<void>
@@ -283,6 +286,7 @@ export function createBlogManagementAdapter(dependencies: {
   readonly inspect: (path: string) => Promise<BlogCandidateInspection>
   readonly inspectAvailability: (path: string) => Promise<BlogAvailabilityInspection>
   readonly chooseDirectory: () => Promise<string | undefined>
+  readonly createLocalProject?: (request: BlogCreateLocalRequest, parent: string) => Promise<string>
   readonly openFolder: (path: string) => Promise<void>
   readonly switchTo: (request: { readonly id: string; readonly editorSaved: true }) => Promise<void>
 }): BlogManagementAdapter {
@@ -409,6 +413,24 @@ export function createBlogManagementAdapter(dependencies: {
         await validWorkspace(request.path)
         return view(await dependencies.registry.add(request))
       },
+      createLocal: (request) => runImport(async (_service, signal) => {
+        if (!dependencies.createLocalProject) {
+          throw { code: "SERVICE_UNAVAILABLE", message: "本地新建博客暂不可用。" }
+        }
+        const parent = await dependencies.chooseDirectory()
+        if (!parent || signal.aborted) return undefined
+        const path = await dependencies.createLocalProject(request, parent)
+        const record = { name: request.name, path }
+        try {
+          const existing = await dependencies.registry.load().catch(() => undefined)
+          const state = existing ? await dependencies.registry.add(record) : await dependencies.registry.recover(record)
+          const blog = state.blogs.find((entry) => samePath(entry.canonicalPath, path))
+          if (!blog) throw new Error("The created blog is missing from the registry.")
+          return { id: blog.id, path, registry: await view(state) }
+        } catch {
+          throw { code: "SERVICE_UNAVAILABLE", message: `博客文件已创建，无法加入博客列表。文件夹位于 ${path}` }
+        }
+      }),
       async recoverLocal(request) {
         await validWorkspace(request.path)
         return view(await dependencies.registry.recover(request))

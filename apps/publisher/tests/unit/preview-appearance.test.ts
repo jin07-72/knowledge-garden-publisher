@@ -221,8 +221,10 @@ describe("appearance preview frame boundary", () => {
 
   it("notifies canvas components after installing and clearing preview styles", async () => {
     const preview = executableFrame("http://127.0.0.1:8080/note")
-    const themeChanges: Event[] = []
-    document.addEventListener("themechange", (event) => themeChanges.push(event))
+    const appearanceChanged = vi.fn()
+    const themeChanged = vi.fn()
+    document.addEventListener("publisher-appearance-change", appearanceChanged)
+    document.addEventListener("themechange", themeChanged, { once: true })
 
     await expect(
       previewAppearance([preview], {
@@ -238,8 +240,10 @@ describe("appearance preview frame boundary", () => {
       }),
     ).resolves.toBe(true)
 
-    expect(themeChanges).toHaveLength(2)
-    expect(themeChanges.every((event) => event.bubbles === false)).toBe(true)
+    document.removeEventListener("publisher-appearance-change", appearanceChanged)
+    document.removeEventListener("themechange", themeChanged)
+    expect(appearanceChanged).toHaveBeenCalledTimes(2)
+    expect(themeChanged).not.toHaveBeenCalled()
   })
 
   it("clears only the matching session in the exact frame", async () => {
